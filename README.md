@@ -16,9 +16,11 @@ frames), so phones and computers can talk to each other.
 
 ## Install
 
-Download `wire-android-1.0.0.apk` from the
-[latest release](https://github.com/dork40/wire-android/releases/latest) and open it on your
-phone. The first time, Android asks you to allow installs from your browser or file manager.
+On your phone, tap to download the APK and open it:
+
+**[wire-android-1.0.0.apk](https://github.com/dork40/wire-android/releases/download/v1.0.0/wire-android-1.0.0.apk)**
+
+(All versions are on the [releases page](https://github.com/dork40/wire-android/releases).) The first time, Android asks you to allow installs from your browser or file manager.
 Android 10 or newer is required.
 
 ## Build it yourself
