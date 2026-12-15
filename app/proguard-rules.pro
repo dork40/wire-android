@@ -1,0 +1,4 @@
+-keep class org.webrtc.** { *; }
+-keep class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn org.webrtc.**
