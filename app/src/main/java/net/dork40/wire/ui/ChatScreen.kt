@@ -1,0 +1,279 @@
+package net.dork40.wire.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import net.dork40.wire.Att
+import net.dork40.wire.Attachment
+import net.dork40.wire.Chat
+import net.dork40.wire.LinkState
+import net.dork40.wire.Msg
+import net.dork40.wire.Notify
+import net.dork40.wire.ShareSession
+import net.dork40.wire.Wire
+
+@Composable
+fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
+    val ctx = LocalContext.current
+    var draft by remember(chat.key) { mutableStateOf("") }
+    var attachSheet by remember { mutableStateOf(false) }
+    var safetySheet by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<Msg?>(null) }
+    var editing by remember { mutableStateOf<Msg?>(null) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val list = rememberLazyListState()
+    val peer = chat.key.substringAfter(':')
+    val group = if (chat.group) Wire.groups[peer] else null
+    val friend = Wire.friends.firstOrNull { it.name.equals(peer, true) }
+
+    DisposableEffect(chat.key) {
+        Wire.loadMessages(chat); Wire.visibleChat = chat.key; chat.unread = 0; Notify.clear(chat)
+        if (!chat.group && chat.link == LinkState.NONE) Wire.openDirect(peer)
+        onDispose { Wire.visibleChat = null }
+    }
+    LaunchedEffect(chat.key) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    LaunchedEffect(chat.messages.size) { if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.size - 1); chat.unread = 0 }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let { Wire.sendAttachment(chat, it) } }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let { Wire.sendAttachment(chat, it) } }
+
+    val sub = when {
+        chat.typingUntil > now -> "typing…"
+        chat.group -> group?.let { g -> val m = g.optJSONArray("members"); "${m?.length() ?: 0} members · each message goes to everyone directly" } ?: "Group"
+        chat.link == LinkState.OPEN -> "connected directly · end-to-end encrypted"
+        chat.link == LinkState.ASKING -> "waiting for $peer to accept"
+        chat.link == LinkState.CONNECTING -> "connecting peer-to-peer…"
+        !Wire.online -> "you're offline"
+        friend?.online == false -> "offline"
+        else -> "not connected"
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().imePadding()) {
+            Header(chat.title.ifEmpty { peer }, sub, left = { Link("‹", color = C.text, modifier = Modifier.padding(end = 4.dp), onClick = back) }) {
+                if (!chat.group && chat.link != LinkState.OPEN && chat.link != LinkState.ASKING && chat.link != LinkState.CONNECTING) Link("Connect") { Wire.openDirect(peer) }
+                if (!chat.group) Link("Safety") { safetySheet = true }
+                else Link("Leave") { Wire.leaveGroup(group?.optString("name") ?: peer); back() }
+            }
+            Hairline()
+            Notice()
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                if (chat.messages.isEmpty()) item {
+                    Text(if (chat.group) "No messages yet. Members who are online get each message directly."
+                         else "No messages yet. Messages travel directly between your devices; nothing is stored on the server.",
+                        style = T.small, modifier = Modifier.padding(6.dp))
+                }
+                items(chat.messages, key = { it.id }) { m -> MessageRow(chat, m, { menuFor = m }, { ShareSession.start(it); viewShare() }) }
+            }
+            Composer(draft, { draft = it; Wire.typing(chat) }, editing != null, { attachSheet = true }) {
+                val e = editing
+                if (e != null) { Wire.editMessage(chat, e, draft.trim()); editing = null } else Wire.sendText(chat, draft)
+                draft = ""
+            }
+        }
+        Sheet(attachSheet, { attachSheet = false }) {
+            SheetRow("Photo or video", if (Wire.store.webp) "Large photos are sent as WebP; change this in Settings." else "Photos are sent as they are.") {
+                attachSheet = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            }
+            Hairline(Modifier.padding(horizontal = 20.dp))
+            SheetRow("File", "Any type, up to 500 MB. Checked piece by piece and resumable.") { attachSheet = false; picker.launch(arrayOf("*/*")) }
+        }
+        Sheet(safetySheet, { safetySheet = false }) {
+            val sn = Wire.safety(chat)
+            Text("Safety number with $peer", style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            if (sn == null) Text("Connect once to see it.", style = T.small, modifier = Modifier.padding(20.dp))
+            else {
+                Text("Compare these digits with $peer in person or on a call. If they match, nobody is in the middle. Desktop shows the same number with /safety $peer.",
+                    style = T.small, modifier = Modifier.padding(horizontal = 20.dp))
+                Box(Modifier.padding(20.dp).fillMaxWidth().background(C.bg, R10).border(1.dp, C.line, R10).padding(16.dp)) {
+                    Text(sn.first, style = T.mono.copy(fontSize = 20.sp, letterSpacing = 2.sp, lineHeight = 30.sp))
+                }
+                Text("Their fingerprint", style = T.small, modifier = Modifier.padding(horizontal = 20.dp))
+                Text(sn.second, style = T.mono.copy(fontSize = 12.sp, color = C.muted, lineHeight = 18.sp), modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Sheet(menuFor != null, { menuFor = null }) {
+            val m = menuFor
+            if (m != null) {
+                if (m.text.isNotEmpty()) SheetRow("Copy text") {
+                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", m.text)); menuFor = null
+                }
+                if (!chat.group) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("👍", "❤️", "😂", "😮", "👀").forEach { r -> Btn(r) { Wire.react(chat, m, r); menuFor = null } }
+                }
+                if (m.mine && !chat.group && m.attachment == null && !m.deleted) {
+                    SheetRow("Edit", "Changes it on their side too.") { editing = m; draft = m.text; menuFor = null }
+                    SheetRow("Delete", "Removes it on their side too.") { Wire.deleteMessage(chat, m); menuFor = null }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MessageRow(chat: Chat, m: Msg, onLong: () -> Unit, onShare: (String) -> Unit) {
+    if (m.system) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(2.dp).height(18.dp).background(C.line))
+            Spacer(Modifier.width(10.dp))
+            Text(m.text, style = T.small, modifier = Modifier.weight(1f))
+            m.shareId?.let { id -> Btn("View", primary = true) { onShare(id) } }
+        }
+        return
+    }
+    val shape = if (m.mine) RoundedCornerShape(10.dp, 10.dp, 3.dp, 10.dp) else RoundedCornerShape(10.dp, 10.dp, 10.dp, 3.dp)
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+        if (chat.group && !m.mine) Text(m.from, style = T.tiny.copy(color = C.muted), modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+        Column(
+            Modifier.widthIn(max = 300.dp).clip(shape)
+                .then(if (m.mine) Modifier.background(C.mine) else Modifier.background(C.surface).border(1.dp, C.line, shape))
+                .combinedClickable(onClick = {}, onLongClick = onLong).padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            when {
+                m.deleted -> Text("Message deleted", style = T.body.copy(color = C.faint))
+                m.attachment != null -> AttachmentView(m.attachment)
+                else -> Text(m.text, style = T.body)
+            }
+            Row(Modifier.align(Alignment.End).padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (m.reactions.isNotEmpty()) Text(m.reactions.joinToString(" ") { it.substringAfter(':') } + "  ", style = T.tiny)
+                if (m.edited && !m.deleted) Text("edited  ", style = T.tiny)
+                Text(clock(m.time), style = T.tiny)
+                if (m.mine && !chat.group && m.attachment == null) Text(if (m.read) "  read" else if (m.delivered) "  delivered" else "  sent", style = T.tiny)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentView(a: Attachment) {
+    val ctx = LocalContext.current
+    fun open() {
+        val uri = a.uri ?: return
+        runCatching {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), Wire.mime(a.name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }.onFailure { Wire.notice = "No app on this phone can open ${a.name}." }
+    }
+    Column(Modifier.widthIn(min = 200.dp)) {
+        if (a.image && a.uri != null && (a.state == Att.DONE || a.outgoing)) {
+            AsyncImage(a.uri, a.name, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(R8).combinedClickableOpen { open() })
+            Spacer(Modifier.height(6.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(R8).background(C.bg).border(1.dp, C.line, R8), contentAlignment = Alignment.Center) {
+                Text(net.dork40.wire.proto.FileTransfer.ext(a.name).take(4).ifEmpty { "file" }, style = T.tiny.copy(fontFamily = Mono, color = C.muted))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(a.name, style = T.body.copy(fontSize = 14.sp), maxLines = 2)
+                Text(bytes(a.size) + (if (a.detail.isNotEmpty()) " · ${a.detail}" else ""), style = T.small.copy(fontSize = 12.sp))
+            }
+        }
+        if (a.state == Att.SENDING || a.state == Att.RECEIVING || (a.state == Att.PAUSED && a.progress > 0)) {
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(C.line)) {
+                Box(Modifier.fillMaxWidth(a.progress.coerceIn(0f, 1f)).height(3.dp).background(C.accent))
+            }
+        }
+        val actions: List<Pair<String, () -> Unit>> = when {
+            a.state == Att.INCOMING -> listOf("Decline" to { Wire.decline(a) }, "Accept" to { Wire.accept(a) })
+            a.state == Att.PAUSED && !a.outgoing -> listOf("Resume" to { Wire.resume(a) })
+            a.state == Att.DONE && a.uri != null && !a.outgoing -> listOf((if (a.video) "Play" else "Open") to { open() })
+            else -> emptyList()
+        }
+        if (actions.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { actions.forEachIndexed { i, (l, f) -> Btn(l, primary = i == actions.lastIndex) { f() } } }
+        }
+    }
+}
+
+private fun Modifier.combinedClickableOpen(onClick: () -> Unit) = this.then(Modifier.tap(onClick))
+
+@Composable
+private fun Composer(value: String, onChange: (String) -> Unit, editing: Boolean, attach: () -> Unit, send: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(R10).background(C.surface).border(1.dp, C.line, R10)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
+            if (value.isEmpty()) Text(if (editing) "Edit message" else "Message", style = T.body.copy(color = C.faint))
+            BasicTextField(value, onChange, textStyle = T.body, cursorBrush = SolidColor(C.accent), maxLines = 6, modifier = Modifier.fillMaxWidth())
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Btn("Attach", onClick = attach)
+            Spacer(Modifier.weight(1f))
+            Btn(if (editing) "Save" else "Send", primary = true, enabled = value.isNotBlank(), onClick = send)
+        }
+    }
+}
+
+// ============================================================================ screen share viewer
+@Composable
+fun ShareScreen(back: () -> Unit) {
+    val track = ShareSession.track
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+        if (track != null) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { c -> org.webrtc.SurfaceViewRenderer(c).apply {
+                    init(net.dork40.wire.net.Rtc.egl.eglBaseContext, null)
+                    setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                    setEnableHardwareScaler(true)
+                } },
+                modifier = Modifier.fillMaxSize(),
+                update = { r -> track.addSink(r) },
+                onRelease = { r -> runCatching { track.removeSink(r) }; r.release() },
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${ShareSession.peer}'s screen · ${ShareSession.state}", style = T.small.copy(color = C.text), modifier = Modifier.weight(1f)
+                .background(androidx.compose.ui.graphics.Color(0x99000000), R8).padding(horizontal = 10.dp, vertical = 6.dp))
+            Spacer(Modifier.width(8.dp))
+            Btn("Close", primary = true) { ShareSession.stop(); back() }
+        }
+    }
+}

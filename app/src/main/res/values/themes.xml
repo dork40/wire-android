@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Wire" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">#DAD6CE</item>
+    </style>
+    <color name="bg">#0E0E10</color>
+    <color name="surface">#17171A</color>
+    <color name="mark">#DAD6CE</color>
+</resources>

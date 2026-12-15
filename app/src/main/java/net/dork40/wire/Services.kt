@@ -1,0 +1,127 @@
+package net.dork40.wire
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import net.dork40.wire.net.PcObserver
+import net.dork40.wire.net.Rtc
+import net.dork40.wire.net.Sdp
+import org.json.JSONObject
+import org.webrtc.MediaStreamTrack
+import org.webrtc.PeerConnection
+import org.webrtc.RtpTransceiver
+import org.webrtc.SessionDescription
+import org.webrtc.VideoTrack
+
+/** Viewing a desktop screen share: the desktop offers over the encrypted room; we answer with WebRTC video. */
+object ShareSession {
+    var id by mutableStateOf<String?>(null)
+    var peer by mutableStateOf("")
+    var state by mutableStateOf("")
+    var track by mutableStateOf<VideoTrack?>(null)
+    private var pc: PeerConnection? = null
+
+    fun start(shareId: String) {
+        val (from, offer) = Wire.shareOffer(shareId) ?: return
+        if (!Wire.answerShare(shareId, true)) return
+        stopLocal()
+        id = shareId; peer = from; state = "Connecting"
+        Thread {
+            try {
+                val obs = object : PcObserver() {
+                    override fun onTrack(transceiver: RtpTransceiver?) {
+                        val t = transceiver?.receiver?.track()
+                        if (t is VideoTrack && t.kind() == MediaStreamTrack.VIDEO_TRACK_KIND) Wire.ui { track = t; state = "Live" }
+                    }
+                    override fun onConnectionChange(state: PeerConnection.PeerConnectionState?) {
+                        if (state == PeerConnection.PeerConnectionState.FAILED || state == PeerConnection.PeerConnectionState.CLOSED)
+                            Wire.ui { if (id == shareId) this@ShareSession.state = "Ended" }
+                    }
+                }
+                val conn = Rtc.factory.createPeerConnection(Rtc.config(), obs) ?: throw IllegalStateException("WebRTC unavailable")
+                pc = conn
+                Sdp.setRemote(conn, SessionDescription(SessionDescription.Type.fromCanonicalForm(offer.optString("type", "offer")), offer.getString("sdp")))
+                val answer = Sdp.localComplete(conn, obs, offer = false)
+                Wire.sendShareControl(from, JSONObject().put("kind", "webrtc_answer").put("id", shareId)
+                    .put("answer", JSONObject().put("sdp", answer).put("type", "answer")))
+            } catch (e: Exception) {
+                Log.w("wire.share", "share failed: $e")
+                Wire.ui { state = "Could not open the share: ${e.message}" }
+            }
+        }.start()
+    }
+
+    private fun stopLocal() {
+        val old = pc; pc = null; track = null
+        old?.let { Thread { runCatching { it.close() } }.start() }
+    }
+
+    /** User closed the viewer. */
+    fun stop() {
+        val current = id ?: return
+        stopLocal(); id = null
+        Wire.shareEnded(current)
+    }
+
+    /** The sharer stopped. */
+    fun stopped(shareId: String) = Wire.ui { if (id == shareId) { stopLocal(); state = "${peer} stopped sharing" } }
+}
+
+/** Message notifications: only while "Stay online" is on and the app is not on screen. */
+object Notify {
+    private const val CHANNEL = "messages"
+    private const val SERVICE_CHANNEL = "online"
+
+    fun channels(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(SERVICE_CHANNEL, "Staying online", NotificationManager.IMPORTANCE_MIN))
+    }
+
+    fun message(chat: Chat, msg: Msg) {
+        if (Wire.foreground || !Wire.store.stayOnline || Wire.store.dnd) return
+        val ctx = Wire.ctx
+        val open = PendingIntent.getActivity(ctx, chat.key.hashCode(), Intent(ctx, MainActivity::class.java).putExtra("chat", chat.key)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val body = msg.attachment?.let { "Sent ${it.name}" } ?: msg.text
+        val n = Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat).setContentTitle(if (chat.group) "${chat.title} · ${msg.from}" else chat.title)
+            .setContentText(body.take(200)).setAutoCancel(true).setContentIntent(open).build()
+        runCatching { ctx.getSystemService(NotificationManager::class.java).notify(chat.key.hashCode(), n) }
+    }
+
+    fun clear(chat: Chat) = runCatching { Wire.ctx.getSystemService(NotificationManager::class.java).cancel(chat.key.hashCode()) }
+
+    fun serviceNotification(ctx: Context): Notification = Notification.Builder(ctx, SERVICE_CHANNEL).setSmallIcon(R.drawable.ic_stat)
+        .setContentTitle("wire is online").setContentText("Friends can reach you directly.")
+        .setContentIntent(PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+}
+
+/** Keeps the directory session and peer channels alive while the app is in the background (opt-in). */
+class OnlineService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Wire.init(this)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, Notify.serviceNotification(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
+        else startForeground(1, Notify.serviceNotification(this))
+        Wire.goOnline()
+        return START_STICKY
+    }
+
+    companion object {
+        fun sync(ctx: Context) {
+            val i = Intent(ctx, OnlineService::class.java)
+            if (Wire.store.stayOnline && Wire.me != null) ctx.startForegroundService(i) else ctx.stopService(i)
+        }
+    }
+}
