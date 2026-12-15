@@ -38,6 +38,58 @@ wire.say = out
 wire.toast = lambda text: out(f"[toast] {text}")
 wire.redraw_prompt = lambda: None
 wire.restart_blank_prompt_after_background_output = lambda *a, **k: None
+def headless_viewer(frames, title, stop):
+    """Stands in for the desktop viewer window: counts frames and saves the latest as a PNG."""
+    import queue as q
+    from PIL import Image
+    count, start = 0, time.time()
+    while not stop.is_set():
+        try:
+            frame = frames.get(timeout=0.5)
+        except q.Empty:
+            continue
+        count += 1
+        if count % 30 == 1:
+            Image.fromarray(frame[:, :, :3][:, :, ::-1] if frame.shape[2] >= 3 else frame).save(os.environ.get("SHARE_PNG", "share.png"))
+            print(f"WIRE: VIEWER frames={count} size={frame.shape[1]}x{frame.shape[0]} fps={count / max(1e-3, time.time() - start):.1f}", flush=True)
+
+
+if os.environ.get("GRIM_CAPTURE"):
+    # mss reads Xwayland, which is black on a Wayland desktop; grab the real screen with grim.
+    import subprocess
+    import numpy as np
+    import wire_webrtc
+    from PIL import Image
+    import io
+
+    class _Grim:
+        monitors = [None, {"left": 0, "top": 0, "width": 1920, "height": 1200}]
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def grab(self, mon):
+            png = subprocess.run(["grim", "-t", "ppm", "-"], capture_output=True, check=True).stdout
+            rgb = np.asarray(Image.open(io.BytesIO(png)).convert("RGB").resize((mon["width"], mon["height"])))
+            return np.dstack([rgb[:, :, ::-1], np.full(rgb.shape[:2], 255, np.uint8)])
+
+    wire_webrtc.mss.mss = _Grim
+
+if os.environ.get("HEADLESS_VIEWER"):
+    wire.screen_viewer_process = headless_viewer
+    # Run the viewer in a thread: a forkserver child would re-run this script.
+    import queue as _queue
+    import types
+
+    class _ThreadProcess(threading.Thread):
+        def __init__(self, target, args=(), daemon=True):
+            super().__init__(target=target, args=args, daemon=daemon)
+        def terminate(self): pass
+
+    _real_mp = wire.mp
+    wire.mp = types.SimpleNamespace(Process=_ThreadProcess, Queue=lambda maxsize=0: _queue.Queue(maxsize), Event=threading.Event,
+                                    __getattr__=None)
+    for _name in dir(_real_mp):
+        if not _name.startswith("_") and not hasattr(wire.mp, _name):
+            setattr(wire.mp, _name, getattr(_real_mp, _name))
 wire.save_directory_config("private", host, port)
 
 app = wire.Wire()
@@ -102,6 +154,15 @@ while True:
             elif parts[0] == "history":
                 for record in app.read_history(parts[1]):
                     out(f"HISTORY {record.get('from')}: {record.get('text')} delivered={record.get('delivered')} read={record.get('read')}")
+            elif parts[0] == "share":
+                app.start_share(app.peers[parts[1].lower()])
+            elif parts[0] == "shareaccept":
+                for code in list(app.pending_shares):
+                    app.answer_share_offer(code, True)
+            elif parts[0] == "sharestats":
+                app.show_share_stats()
+            elif parts[0] == "sharestop":
+                app.stop_screen_share()
             elif parts[0] == "quit":
                 app.close()
                 sys.exit(0)

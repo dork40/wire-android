@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +56,7 @@ import net.dork40.wire.LinkState
 import net.dork40.wire.Msg
 import net.dork40.wire.Notify
 import net.dork40.wire.ShareSession
+import net.dork40.wire.PhoneShare
 import net.dork40.wire.Wire
 
 @Composable
@@ -80,6 +82,11 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
     LaunchedEffect(chat.messages.size) { if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.size - 1); chat.unread = 0 }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let { Wire.sendAttachment(chat, it) } }
+    val project = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        if (r.resultCode == android.app.Activity.RESULT_OK && data != null)
+            ctx.startForegroundService(android.content.Intent(ctx, net.dork40.wire.ShareService::class.java).putExtra("grant", data).putExtra("peer", peer))
+    }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let { Wire.sendAttachment(chat, it) } }
 
     val sub = when {
@@ -102,6 +109,10 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
             }
             Hairline()
             Notice()
+            if (PhoneShare.state.isNotEmpty() && PhoneShare.peer.equals(peer, true)) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text((if (PhoneShare.id != null) "Your screen · " else "") + PhoneShare.state, style = T.small, modifier = Modifier.weight(1f))
+                if (PhoneShare.id != null) Btn("Stop") { PhoneShare.stop() } else Link("Dismiss") { PhoneShare.state = "" }
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                 if (chat.messages.isEmpty()) item {
                     Text(if (chat.group) "No messages yet. Members who are online get each message directly."
@@ -122,6 +133,13 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
             }
             Hairline(Modifier.padding(horizontal = 20.dp))
             SheetRow("File", "Any type, up to 500 MB. Checked piece by piece and resumable.") { attachSheet = false; picker.launch(arrayOf("*/*")) }
+            if (!chat.group && chat.link == LinkState.OPEN && PhoneShare.id == null) {
+                Hairline(Modifier.padding(horizontal = 20.dp))
+                SheetRow("Share screen", "$peer sees your screen live over an encrypted peer-to-peer stream.") {
+                    attachSheet = false
+                    project.launch(ctx.getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
+                }
+            }
         }
         Sheet(safetySheet, { safetySheet = false }) {
             val sn = Wire.safety(chat)
@@ -257,14 +275,22 @@ private fun Composer(value: String, onChange: (String) -> Unit, editing: Boolean
 fun ShareScreen(back: () -> Unit) {
     val track = ShareSession.track
     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+        var aspect by remember { mutableStateOf(16f / 9f) }
         if (track != null) {
             androidx.compose.ui.viewinterop.AndroidView(
                 factory = { c -> org.webrtc.SurfaceViewRenderer(c).apply {
-                    init(net.dork40.wire.net.Rtc.egl.eglBaseContext, null)
+                    // A fixed-size SurfaceViewRenderer crops; size the view to the frame's aspect instead (letterbox).
+                    init(net.dork40.wire.net.Rtc.egl.eglBaseContext, object : org.webrtc.RendererCommon.RendererEvents {
+                        override fun onFirstFrameRendered() {}
+                        override fun onFrameResolutionChanged(w: Int, h: Int, rotation: Int) {
+                            val (fw, fh) = if (rotation % 180 == 0) w to h else h to w
+                            if (fw > 0 && fh > 0) post { aspect = fw.toFloat() / fh }
+                        }
+                    })
                     setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
                     setEnableHardwareScaler(true)
                 } },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f),
                 update = { r -> track.addSink(r) },
                 onRelease = { r -> runCatching { track.removeSink(r) }; r.release() },
             )

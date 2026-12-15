@@ -61,7 +61,7 @@ object Wire {
     lateinit var ctx: Context
     lateinit var store: Store
     private val main = Handler(Looper.getMainLooper())
-    private val pool = Executors.newCachedThreadPool()
+    val pool = Executors.newCachedThreadPool()
     fun ui(block: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block) }
 
     var me by mutableStateOf<Identity?>(null)
@@ -598,7 +598,9 @@ object Wire {
                     System.currentTimeMillis(), false, system = true).apply { shareId = id }
                 add(chat, msg)
             }
-            "webrtc_stop" -> { shareOffers.remove(id); ui { chat.messages.filter { it.shareId == id }.forEach { it.shareId = null } }; ShareSession.stopped(id) }
+            "webrtc_answer" -> c.optJSONObject("answer")?.let { PhoneShare.answered(id, it) }
+            "webrtc_decline" -> PhoneShare.remoteEnded(id, declined = true)
+            "webrtc_stop" -> { PhoneShare.remoteEnded(id, declined = false); shareOffers.remove(id); ui { chat.messages.filter { it.shareId == id }.forEach { it.shareId = null } }; ShareSession.stopped(id) }
         }
     }
 
