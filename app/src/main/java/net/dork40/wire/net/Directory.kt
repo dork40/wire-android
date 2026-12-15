@@ -50,7 +50,7 @@ class TlsStream(val socket: SSLSocket) : ByteStream {
     }
 
     companion object {
-        private val provider by lazy { BouncyCastleJsseProvider() }
+        private val provider by lazy { BouncyCastleJsseProvider(org.bouncycastle.jce.provider.BouncyCastleProvider()) }
 
         fun open(host: String, port: Int, timeoutMs: Int = 8000): TlsStream {
             val trustAll = object : X509TrustManager {

@@ -188,9 +188,12 @@ object Wire {
 
     fun reconnect() { disconnect(); goOnline() }
 
+    private val writer = Executors.newSingleThreadExecutor()
+
+    /** Queue a directory packet; writes happen in order on one background thread. */
     fun send(packet: JSONObject) {
         val d = dir ?: throw IOException("directory is offline")
-        Frames.send(d, packet)
+        writer.execute { try { Frames.send(d, packet) } catch (e: Exception) { Log.w(TAG, "directory write: ${e.message}"); d.close() } }
     }
 
     private fun trySend(packet: JSONObject) = try { send(packet); true } catch (e: Exception) { ui { notice = "Not connected to the server." }; false }
