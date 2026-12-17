@@ -59,7 +59,9 @@ class PeerLink(val name: String, val stream: ByteStream, val session: Session) {
 }
 
 /** The whole client: directory session, P2P links, chats, transfers. State is Compose-observable. */
+@android.annotation.SuppressLint("StaticFieldLeak") // ctx is the application context
 object Wire {
+    // Only ever the application context (set in init), so it can't leak an Activity.
     lateinit var ctx: Context
     lateinit var store: Store
     private val main = Handler(Looper.getMainLooper())

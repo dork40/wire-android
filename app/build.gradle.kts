@@ -18,6 +18,15 @@ android {
     namespace = "net.dork40.wire"
     compileSdk = 35
 
+    // Any lint warning not in lint-baseline.xml fails CI. Version-nag checks change with the
+    // runner's SDK/Maven state, not with our code, so they stay off; bumps are done by hand.
+    lint {
+        disable += setOf("OldTargetApi", "GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+        baseline = file("lint-baseline.xml")
+        warningsAsErrors = true
+        abortOnError = true
+    }
+
     defaultConfig {
         applicationId = "net.dork40.wire"
         minSdk = 29

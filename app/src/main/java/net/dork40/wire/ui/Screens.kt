@@ -306,13 +306,13 @@ fun SettingsScreen(back: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var serverSheet by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
-    var tick by remember { mutableStateOf(0) }
+    var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val s = Wire.store
     val me = Wire.me
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Header("Settings", left = { Link("‹ Back", onClick = back) })
-            key(tick) {
+            androidx.compose.runtime.key(tick) {
                 SectionLabel("Account")
                 SettingRow("Signed in as ${me?.name}", "Your identity keys never leave this phone unencrypted.")
                 me?.let {
@@ -353,5 +353,3 @@ fun SettingsScreen(back: () -> Unit) {
     }
 }
 
-@Composable
-private fun key(k: Any, content: @Composable () -> Unit) = androidx.compose.runtime.key(k) { content() }

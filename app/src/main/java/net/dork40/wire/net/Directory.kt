@@ -52,7 +52,11 @@ class TlsStream(val socket: SSLSocket) : ByteStream {
     companion object {
         private val provider by lazy { BouncyCastleJsseProvider(org.bouncycastle.jce.provider.BouncyCastleProvider()) }
 
+        @android.annotation.SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
         fun open(host: String, port: Int, timeoutMs: Int = 8000): TlsStream {
+            // No CA on purpose: the directory key is pinned trust-on-first-use (Ed25519 SPKI,
+            // checked against DirectoryPins after the handshake), so chain validation would only add
+            // a self-signed failure.
             val trustAll = object : X509TrustManager {
                 override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
                 override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}

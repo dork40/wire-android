@@ -144,7 +144,7 @@ class ShareService : Service() {
             .setContentTitle("Sharing your screen").setContentText(intent?.getStringExtra("peer")?.let { "with $it · end-to-end encrypted" } ?: "")
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(2, n)
+        startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) // minSdk 29
         if (intent?.action == "stop") { PhoneShare.stop(); return START_NOT_STICKY }
         val grant: Intent? = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra("grant", Intent::class.java) else @Suppress("DEPRECATION") intent?.getParcelableExtra("grant")
         val peer = intent?.getStringExtra("peer")
