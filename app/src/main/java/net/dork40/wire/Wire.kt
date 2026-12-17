@@ -28,6 +28,7 @@ import net.dork40.wire.proto.Frames
 import net.dork40.wire.proto.Handshake
 import net.dork40.wire.proto.Identity
 import net.dork40.wire.proto.Session
+import net.dork40.wire.proto.Receipts
 import net.dork40.wire.proto.WireCrypto
 import net.dork40.wire.proto.WireCrypto.b64
 import net.dork40.wire.proto.WireCrypto.unb64
@@ -545,8 +546,7 @@ object Wire {
                 val replyTo = p.optString("reply_to").takeIf { FileTransfer.validId(it) }
                 add(chat, Msg(id, link.name, text, System.currentTimeMillis(), false, replyTo = replyTo))
                 ui { chat.typingUntil = 0 }
-                link.control(JSONObject().put("kind", "message_delivered").put("id", id))
-                link.control(JSONObject().put("kind", "message_read").put("id", id))
+                Receipts.forIncoming(id).forEach { link.control(it) }
             }
             "control" -> onControl(link, chat, JSONObject(String(s.open(p, Session.AAD_CONTROL))))
             "image" -> onImage(link, chat, JSONObject(String(s.open(p, Session.AAD_IMAGE))))
