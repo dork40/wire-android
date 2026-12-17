@@ -61,7 +61,7 @@ class Chat(val key: String, val title: String) {
     val messages = mutableStateListOf<Msg>()
     var link by mutableStateOf(LinkState.NONE)
     var typingUntil by mutableLongStateOf(0L)
-    var unread by mutableStateOf(0)
+    var unread by androidx.compose.runtime.mutableIntStateOf(0)
     var lastActivity by mutableLongStateOf(0L)
     var loaded = false
 }

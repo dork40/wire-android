@@ -67,7 +67,7 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
     var safetySheet by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Msg?>(null) }
     var editing by remember { mutableStateOf<Msg?>(null) }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
     val list = rememberLazyListState()
     val peer = chat.key.substringAfter(':')
     val group = if (chat.group) Wire.groups[peer] else null
@@ -275,7 +275,7 @@ private fun Composer(value: String, onChange: (String) -> Unit, editing: Boolean
 fun ShareScreen(back: () -> Unit) {
     val track = ShareSession.track
     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
-        var aspect by remember { mutableStateOf(16f / 9f) }
+        var aspect by remember { androidx.compose.runtime.mutableFloatStateOf(16f / 9f) }
         if (track != null) {
             androidx.compose.ui.viewinterop.AndroidView(
                 factory = { c -> org.webrtc.SurfaceViewRenderer(c).apply {

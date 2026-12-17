@@ -18,6 +18,14 @@ android {
     namespace = "net.dork40.wire"
     compileSdk = 35
 
+    // Any lint warning not in lint-baseline.xml fails CI. The baseline only holds dependency
+    // bumps (done deliberately, not by lint) and two theme colours kept for later.
+    lint {
+        baseline = file("lint-baseline.xml")
+        warningsAsErrors = true
+        abortOnError = true
+    }
+
     defaultConfig {
         applicationId = "net.dork40.wire"
         minSdk = 29
