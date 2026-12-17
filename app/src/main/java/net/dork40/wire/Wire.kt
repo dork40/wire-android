@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -675,7 +676,13 @@ object Wire {
         bmp?.let {
             val lossless = FileTransfer.ext(name) in setOf("png", "bmp")
             val f = File(ctx.cacheDir, "out-${WireCrypto.newId()}.webp")
-            f.outputStream().use { o -> it.compress(if (lossless) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY, if (lossless) 80 else 90, o) }
+            val (fmt, quality) = FileTransfer.webpFormat(Build.VERSION.SDK_INT, lossless)
+            val format = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                    if (fmt == "WEBP_LOSSLESS") Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
+                else -> @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+            }
+            f.outputStream().use { o -> it.compress(format, quality, o) }
             f
         }
     } catch (e: Exception) { null }

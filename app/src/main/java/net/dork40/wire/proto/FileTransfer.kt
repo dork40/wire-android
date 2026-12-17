@@ -22,6 +22,14 @@ object FileTransfer {
     fun isImage(name: String) = ext(name) in IMAGE_EXTENSIONS
     fun isVideo(name: String) = ext(name) in VIDEO_EXTENSIONS
 
+    /** Which Bitmap.CompressFormat webp_copy() may use: WEBP_LOSSLESS/WEBP_LOSSY only exist on
+     *  API 30+, touching them on 29 throws NoSuchFieldError. Older phones get the legacy WEBP
+     *  (lossless at quality 100). Returns the enum name and quality. */
+    fun webpFormat(sdk: Int, lossless: Boolean): Pair<String, Int> = when {
+        sdk >= 30 -> if (lossless) "WEBP_LOSSLESS" to 80 else "WEBP_LOSSY" to 90
+        else -> "WEBP" to (if (lossless) 100 else 90)
+    }
+
     /** Strip any path so a peer can never choose where a download lands. */
     fun safeName(value: String): String =
         value.substringAfterLast('/').substringAfterLast('\\').filter { it.code >= 32 && it !in ":*?\"<>|" }
