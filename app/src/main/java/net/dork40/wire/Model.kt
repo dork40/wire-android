@@ -49,7 +49,8 @@ class Msg(
         .apply { attachment?.let { put("att", it.toJson()) }; replyTo?.let { put("reply_to", it) } }
 
     companion object {
-        fun fromJson(o: JSONObject) = Msg(o.getString("id"), o.getString("from"), o.optString("text"), o.optLong("time"), o.optBoolean("mine"),
+        fun fromJson(o: JSONObject) = Msg(o.getString("id"), o.getString("from"),
+            o.optString("text").let { if (o.optBoolean("system")) net.dork40.wire.proto.ShareLines.staleOnLoad(it) else it }, o.optLong("time"), o.optBoolean("mine"),
             o.optJSONObject("att")?.let { Attachment.fromJson(it) }, o.optBoolean("system"), o.optString("reply_to").ifEmpty { null }).apply {
             delivered = o.optBoolean("delivered"); read = o.optBoolean("read"); edited = o.optBoolean("edited"); deleted = o.optBoolean("deleted")
         }

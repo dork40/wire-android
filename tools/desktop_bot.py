@@ -26,6 +26,15 @@ from unittest.mock import patch
 sys.path.insert(0, os.environ.get("WIRE_SRC", "."))
 import wire  # noqa: E402
 
+if os.environ.get("WIRE_DEBUG_LOG"):
+    import logging
+    logging.basicConfig(filename=os.environ["WIRE_DEBUG_LOG"], level=logging.DEBUG,
+                        format="%(asctime)s %(name)s %(message)s")
+# A forkserver/spawn child (the viewer window process) re-imports __main__ from
+# this file, which would sign in a second time and kick the bot offline.
+if __name__ == "__main__":
+    del sys.modules["__main__"].__file__
+
 name, password, host, port, commands = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), Path(sys.argv[5])
 
 
@@ -155,7 +164,16 @@ while True:
                 for record in app.read_history(parts[1]):
                     out(f"HISTORY {record.get('from')}: {record.get('text')} delivered={record.get('delivered')} read={record.get('read')}")
             elif parts[0] == "share":
-                app.start_share(app.peers[parts[1].lower()])
+                opts = {"audio": True} if "audio" in parts[2:3] and "audio" in parts[2] else {}
+                for tok in (parts[2].split() if len(parts) > 2 else []):
+                    if tok.startswith("fps"):
+                        opts["fps"] = int(tok[3:])
+                    if tok == "audio":
+                        opts["audio"] = True
+                app.start_share(app.peers[parts[1].lower()], opts or None)
+            elif parts[0] == "set":
+                app.settings[parts[1]] = int(parts[2])
+                out(f"BOT set {parts[1]}={parts[2]}")
             elif parts[0] == "shareaccept":
                 for code in list(app.pending_shares):
                     app.answer_share_offer(code, True)
@@ -163,6 +181,9 @@ while True:
                 app.show_share_stats()
             elif parts[0] == "sharestop":
                 app.stop_screen_share()
+            elif parts[0] == "srv":  # raw directory request, e.g. srv {"type": "friend_accept", "from": "x"}
+                import json
+                app.server_send(json.loads(line[4:]))
             elif parts[0] == "quit":
                 app.close()
                 sys.exit(0)

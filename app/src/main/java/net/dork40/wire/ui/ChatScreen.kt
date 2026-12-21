@@ -109,6 +109,7 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
             }
             Hairline()
             Notice()
+            if (!chat.group) MiniShare(peer, viewShare, Modifier.align(Alignment.End).padding(end = 10.dp, top = 6.dp))
             if (PhoneShare.state.isNotEmpty() && PhoneShare.peer.equals(peer, true)) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text((if (PhoneShare.id != null) "Your screen · " else "") + PhoneShare.state, style = T.small, modifier = Modifier.weight(1f))
                 if (PhoneShare.id != null) Btn("Stop") { PhoneShare.stop() } else Link("Dismiss") { PhoneShare.state = "" }
@@ -271,35 +272,57 @@ private fun Composer(value: String, onChange: (String) -> Unit, editing: Boolean
 }
 
 // ============================================================================ screen share viewer
+/** The incoming stream, letterboxed to its own aspect (a fixed-size SurfaceViewRenderer would crop). */
 @Composable
-fun ShareScreen(back: () -> Unit) {
+fun ShareVideo(track: org.webrtc.VideoTrack, modifier: Modifier = Modifier, onTop: Boolean = false) {
+    var aspect by remember { androidx.compose.runtime.mutableFloatStateOf(16f / 9f) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { c -> org.webrtc.SurfaceViewRenderer(c).apply {
+                init(net.dork40.wire.net.Rtc.egl.eglBaseContext, object : org.webrtc.RendererCommon.RendererEvents {
+                    override fun onFirstFrameRendered() {}
+                    override fun onFrameResolutionChanged(w: Int, h: Int, rotation: Int) {
+                        val (fw, fh) = if (rotation % 180 == 0) w to h else h to w
+                        if (fw > 0 && fh > 0) post { aspect = fw.toFloat() / fh }
+                    }
+                })
+                setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                setEnableHardwareScaler(true)
+                // The mini view floats over the chat list: keep its surface above other views.
+                if (onTop) setZOrderMediaOverlay(true)
+            } },
+            modifier = Modifier.fillMaxWidth().aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f),
+            update = { r -> track.addSink(r) },
+            onRelease = { r -> runCatching { track.removeSink(r) }; r.release() },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+/** Their stream, small, over the chat while the viewer is minimized (e.g. while you share your own screen). */
+@Composable
+fun MiniShare(peer: String, open: () -> Unit, modifier: Modifier = Modifier) {
+    val track = ShareSession.track
+    if (ShareSession.id == null || track == null || !ShareSession.peer.equals(peer, true)) return
+    Column(modifier.width(150.dp).clip(R8).background(androidx.compose.ui.graphics.Color.Black).border(1.dp, C.line, R8)
+        .combinedClickable(onClick = open)) {
+        ShareVideo(track, Modifier.fillMaxWidth().heightIn(max = 220.dp), onTop = true)
+        Text("${ShareSession.peer} · tap to enlarge", style = T.tiny.copy(color = C.text), maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+    }
+}
+
+@Composable
+fun ShareScreen(minimize: () -> Unit, close: () -> Unit) {
     val track = ShareSession.track
     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
-        var aspect by remember { androidx.compose.runtime.mutableFloatStateOf(16f / 9f) }
-        if (track != null) {
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory = { c -> org.webrtc.SurfaceViewRenderer(c).apply {
-                    // A fixed-size SurfaceViewRenderer crops; size the view to the frame's aspect instead (letterbox).
-                    init(net.dork40.wire.net.Rtc.egl.eglBaseContext, object : org.webrtc.RendererCommon.RendererEvents {
-                        override fun onFirstFrameRendered() {}
-                        override fun onFrameResolutionChanged(w: Int, h: Int, rotation: Int) {
-                            val (fw, fh) = if (rotation % 180 == 0) w to h else h to w
-                            if (fw > 0 && fh > 0) post { aspect = fw.toFloat() / fh }
-                        }
-                    })
-                    setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                    setEnableHardwareScaler(true)
-                } },
-                modifier = Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f),
-                update = { r -> track.addSink(r) },
-                onRelease = { r -> runCatching { track.removeSink(r) }; r.release() },
-            )
-        }
+        if (track != null) ShareVideo(track, Modifier.align(Alignment.Center).fillMaxSize())
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${ShareSession.peer}'s screen · ${ShareSession.state}", style = T.small.copy(color = C.text), modifier = Modifier.weight(1f)
                 .background(androidx.compose.ui.graphics.Color(0x99000000), R8).padding(horizontal = 10.dp, vertical = 6.dp))
             Spacer(Modifier.width(8.dp))
-            Btn("Close", primary = true) { ShareSession.stop(); back() }
+            if (ShareSession.id != null) { Btn("Minimize", onClick = minimize); Spacer(Modifier.width(6.dp)) }
+            Btn("Close", primary = true, onClick = close)
         }
     }
 }

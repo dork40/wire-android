@@ -30,6 +30,7 @@ import net.dork40.wire.proto.Handshake
 import net.dork40.wire.proto.Identity
 import net.dork40.wire.proto.Session
 import net.dork40.wire.proto.Receipts
+import net.dork40.wire.proto.ShareLines
 import net.dork40.wire.proto.WireCrypto
 import net.dork40.wire.proto.WireCrypto.b64
 import net.dork40.wire.proto.WireCrypto.unb64
@@ -336,6 +337,10 @@ object Wire {
         if (links.remove(link.name.lowercase(), link)) {
             val chat = chats[dmKey(link.name)]
             ui { chat?.link = LinkState.NONE }
+            shareOffers.entries.filter { it.value.first.equals(link.name, true) }.forEach { (id, _) ->
+                shareOffers.remove(id)
+                ui { chat?.let { endShareLines(it, id, "${link.name}'s screen share ended (connection lost).") }; ShareSession.stopped(id) }
+            }
             inFiles.values.filter { it.peer.equals(link.name, true) && it.att.state == Att.RECEIVING }.forEach { f -> ui { f.att.state = Att.PAUSED; f.att.detail = "Paused: connection lost" } }
             outFiles.values.filter { it.chat.key == dmKey(link.name) && it.att.state == Att.SENDING }.forEach { f -> ui { f.att.state = Att.PAUSED; f.att.detail = "Paused: waiting for them to resume" } }
         }
@@ -597,13 +602,13 @@ object Wire {
                 if (!FileTransfer.validId(id) || offer.optString("id") != id || !offer.optString("sdp").startsWith("v=0")) return
                 shareOffers[id] = link.name to offer
                 val res = offer.optJSONArray("resolution")
-                val msg = Msg(WireCrypto.newId(), "", "${link.name} wants to share their screen" + (res?.let { " (${it.optInt(0)}×${it.optInt(1)})" } ?: "") + ".",
+                val msg = Msg(WireCrypto.newId(), "", ShareLines.offered(link.name, res?.optInt(0), res?.optInt(1)),
                     System.currentTimeMillis(), false, system = true).apply { shareId = id }
                 add(chat, msg)
             }
             "webrtc_answer" -> c.optJSONObject("answer")?.let { PhoneShare.answered(id, it) }
             "webrtc_decline" -> PhoneShare.remoteEnded(id, declined = true)
-            "webrtc_stop" -> { PhoneShare.remoteEnded(id, declined = false); shareOffers.remove(id); ui { chat.messages.filter { it.shareId == id }.forEach { it.shareId = null } }; ShareSession.stopped(id) }
+            "webrtc_stop" -> { PhoneShare.remoteEnded(id, declined = false); shareOffers.remove(id); ui { endShareLines(chat, id, ShareLines.ended(link.name)) }; ShareSession.stopped(id) }
         }
     }
 
@@ -620,6 +625,13 @@ object Wire {
         return true
     }
 
+    /** A share offer line stops offering "View" and says the share is over (not "wants to share"). */
+    internal fun endShareLines(chat: Chat, id: String, text: String) {
+        val lines = chat.messages.filter { it.shareId == id }
+        lines.forEach { it.shareId = null; it.text = text }
+        if (lines.isNotEmpty()) persist(chat)
+    }
+
     fun sendShareControl(peer: String, frame: JSONObject) {
         val link = links[peer.lowercase()] ?: throw IOException("not connected to $peer")
         link.control(frame)
@@ -627,7 +639,7 @@ object Wire {
 
     fun shareEnded(id: String) {
         val (peer, _) = shareOffers.remove(id) ?: return
-        chats[dmKey(peer)]?.messages?.filter { it.shareId == id }?.forEach { it.shareId = null }
+        chats[dmKey(peer)]?.let { endShareLines(it, id, ShareLines.ended(peer)) }
         pool.execute { runCatching { sendShareControl(peer, JSONObject().put("kind", "webrtc_stop").put("id", id)) } }
     }
 
