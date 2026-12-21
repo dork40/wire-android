@@ -2,8 +2,10 @@ package net.dork40.wire.proto
 
 import net.dork40.wire.proto.WireCrypto.b64
 import net.dork40.wire.proto.WireCrypto.unb64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import kotlin.math.abs
 
@@ -21,7 +23,10 @@ class Identity(val name: String, val xPriv: ByteArray, val edPriv: ByteArray) {
 class HandshakeException(message: String) : IOException(message)
 
 /** One finished v3 handshake: who the peer is and the per-connection AES key. */
-class Session(val peerName: String, val peerPub: ByteArray, val peerSignPub: ByteArray, val key: ByteArray) {
+class Session(val peerName: String, val peerPub: ByteArray, val peerSignPub: ByteArray, val key: ByteArray,
+              val caps: Set<String> = emptySet()) {
+    /** The peer takes raw file chunks; base64-in-JSON-in-base64 costs 1.78x the bytes. */
+    val binaryFiles get() = CAP_FILE_BIN in caps
     private val seen = LinkedHashSet<String>()
 
     /** Replay filter identical to Peer.accept_nonce. */
@@ -52,12 +57,29 @@ class Session(val peerName: String, val peerPub: ByteArray, val peerSignPub: Byt
     fun image(frame: JSONObject) = seal("image", AAD_IMAGE, frame.toString().toByteArray())
     fun file(frame: JSONObject) = seal("file_relay", AAD_FILE, frame.toString().toByteArray())
 
+    /** Body of a binary file frame: nonce + AES-GCM(header length u16 | header JSON | raw chunk). */
+    fun fileBin(header: JSONObject, chunk: ByteArray): ByteArray {
+        val h = header.toString().toByteArray()
+        val plain = ByteBuffer.allocate(2 + h.size + chunk.size).putShort(h.size.toShort()).put(h).put(chunk).array()
+        val nonce = WireCrypto.randomBytes(12)
+        return nonce + WireCrypto.seal(key, nonce, plain, AAD_FILE_BIN)
+    }
+
+    fun openFileBin(body: ByteArray): Pair<JSONObject, ByteArray> {
+        val plain = WireCrypto.open(key, body.copyOf(12), body.copyOfRange(12, body.size), AAD_FILE_BIN)
+        val n = if (plain.size < 2) -1 else ByteBuffer.wrap(plain).short.toInt() and 0xffff
+        if (n < 0 || 2 + n > plain.size) throw IOException("invalid file chunk")
+        return JSONObject(String(plain, 2, n, Charsets.UTF_8)) to plain.copyOfRange(2 + n, plain.size)
+    }
+
     companion object {
         const val AAD_MESSAGE = "wire-v1-message"
         const val AAD_CONTROL = "wire-v1-control"
         const val AAD_IMAGE = "wire-v1-image"
         const val AAD_FILE = "wire-v1-file-relay"
         const val AAD_VOICE = "wire-v1-voice"
+        const val AAD_FILE_BIN = "wire-v1-file-bin"
+        const val CAP_FILE_BIN = "file-bin"
     }
 }
 
@@ -73,6 +95,7 @@ class Handshake(private val me: Identity, private val clock: () -> Long = { Syst
         return JSONObject().apply {
             put("type", "hello"); put("name", me.name); put("public", b64(me.xPub)); put("sign_public", b64(me.edPub))
             put("ephemeral", b64(ephPub)); put("nonce", b64(nonce)); put("timestamp", ts); put("signature", b64(sig))
+            put("caps", JSONArray().put(Session.CAP_FILE_BIN))
         }
     }
 
@@ -97,7 +120,8 @@ class Handshake(private val me: Identity, private val clock: () -> Long = { Syst
             WireCrypto.x25519(me.xPriv, pub), WireCrypto.x25519(ephPriv, eph),
             listOf(nonce, this.nonce), listOf(eph, ephPub))
         ephPriv.fill(0)
-        return Session(name, pub, signPub, key)
+        val caps = peerHello.optJSONArray("caps")?.let { a -> (0 until minOf(a.length(), 32)).mapNotNull { a.opt(it) as? String }.toSet() } ?: emptySet()
+        return Session(name, pub, signPub, key, caps)
     }
 
     companion object {

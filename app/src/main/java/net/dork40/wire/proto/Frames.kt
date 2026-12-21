@@ -16,6 +16,8 @@ interface ByteStream {
 /** Length-prefixed compact JSON frames, the same as send_frame/recv_frame in wire.py. */
 object Frames {
     const val MAX_FRAME = 4_000_000
+    /** Top bit of the length marks a binary "file_bin" frame: 12-byte nonce + sealed bytes (BINARY_FRAME_FLAG in wire.py). */
+    const val BINARY_FLAG = 0x80000000.toInt()
 
     fun encode(packet: JSONObject): ByteArray {
         val raw = packet.toString().toByteArray(Charsets.UTF_8)
@@ -23,6 +25,8 @@ object Frames {
     }
 
     fun send(stream: ByteStream, packet: JSONObject) = stream.write(encode(packet))
+
+    fun encodeBinary(body: ByteArray): ByteArray = ByteBuffer.allocate(4 + body.size).putInt(BINARY_FLAG or body.size).put(body).array()
 
     fun readExact(stream: ByteStream, size: Int): ByteArray {
         val out = ByteArray(size)
@@ -37,7 +41,13 @@ object Frames {
     }
 
     fun recv(stream: ByteStream): JSONObject {
-        val size = ByteBuffer.wrap(readExact(stream, 4)).int
+        var size = ByteBuffer.wrap(readExact(stream, 4)).int
+        if (size and BINARY_FLAG != 0) {
+            size = size and BINARY_FLAG.inv()
+            if (size <= 12 + 16 || size > MAX_FRAME) throw IOException("invalid packet size")
+            val body = readExact(stream, size)
+            return JSONObject().put("type", "file_bin").put("nonce", WireCrypto.b64(body.copyOf(12))).put("blob", body)
+        }
         if (size < 0 || size > MAX_FRAME) throw IOException("invalid packet size")
         return JSONObject(String(readExact(stream, size), Charsets.UTF_8))
     }

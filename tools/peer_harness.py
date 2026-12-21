@@ -50,3 +50,8 @@ while True:
     elif packet["type"] == "file_relay":
         frame = AESGCM(peer.key).decrypt(wire.unb64(packet["nonce"]), wire.unb64(packet["data"]), b"wire-v1-file-relay")
         print("FILE", frame[:60].decode(), flush=True)
+    elif packet["type"] == "file_bin":
+        def got(_peer, _packet, frame, chunk):
+            print("BIN", frame["kind"], bytes(chunk).decode(), flush=True)
+        app.handle_file_relay = got
+        app.handle_file_bin(peer, packet)

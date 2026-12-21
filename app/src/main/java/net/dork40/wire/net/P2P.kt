@@ -3,7 +3,9 @@ package net.dork40.wire.net
 import android.content.Context
 import android.util.Log
 import net.dork40.wire.proto.ByteStream
+import net.dork40.wire.proto.Route
 import org.json.JSONObject
+import org.webrtc.CandidatePairChangeEvent
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -83,7 +85,16 @@ open class PcObserver : PeerConnection.Observer {
     override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {}
     override fun onTrack(transceiver: RtpTransceiver?) {}
     @Volatile var stream: DataChannelStream? = null
+    /** Direct or relayed, kept current while ICE switches paths. */
+    @Volatile var route = Route.UNKNOWN
+    @Volatile var interrupted = false
+    @Volatile var onPath: (() -> Unit)? = null
+    override fun onSelectedCandidatePairChanged(event: CandidatePairChangeEvent?) {
+        route = Route.of(event?.local?.sdp, event?.remote?.sdp); onPath?.invoke()
+    }
     override fun onConnectionChange(state: PeerConnection.PeerConnectionState?) {
+        val now = state == PeerConnection.PeerConnectionState.DISCONNECTED || state == PeerConnection.PeerConnectionState.FAILED
+        if (now != interrupted) { interrupted = now; onPath?.invoke() }
         if (state == PeerConnection.PeerConnectionState.FAILED || state == PeerConnection.PeerConnectionState.CLOSED) stream?.markClosed()
     }
 }
@@ -118,7 +129,7 @@ object Sdp {
 }
 
 /** A reliable ordered data channel presented as a blocking byte stream (DataChannelSocket in wire_p2p.py). */
-class DataChannelStream(val pc: PeerConnection, val channel: DataChannel) : ByteStream {
+class DataChannelStream(val pc: PeerConnection, val channel: DataChannel, val obs: PcObserver) : ByteStream {
     private val lock = Object()
     private val buffer = java.io.ByteArrayOutputStream()
     private var pending = ByteArray(0)
@@ -222,7 +233,7 @@ class P2PConnector(
         val pc = Rtc.factory.createPeerConnection(Rtc.config(), obs) ?: throw IOException("WebRTC unavailable")
         try {
             val channel = pc.createDataChannel("wire", DataChannel.Init().apply { ordered = true })
-            val stream = DataChannelStream(pc, channel)
+            val stream = DataChannelStream(pc, channel, obs)
             obs.stream = stream
             val future = CompletableFuture<String>()
             answers[session] = key to future
@@ -264,7 +275,7 @@ class P2PConnector(
             override fun onDataChannel(channel: DataChannel?) {
                 channel ?: return
                 // Bind the receive buffer immediately: the caller's hello can arrive right behind "open".
-                val stream = DataChannelStream(pc, channel)
+                val stream = DataChannelStream(pc, channel, this)
                 this.stream = stream
                 Thread { if (stream.opened.await(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)) ready.complete(stream) }.start()
             }

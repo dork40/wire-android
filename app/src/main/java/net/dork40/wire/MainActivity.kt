@@ -31,12 +31,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString("screen")?.let { screen = it }
         Wire.init(this)
         Notify.channels(this)
         if (Wire.store.secureScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         if (Wire.me != null) Wire.goOnline()
-        handle(intent)
+        if (savedInstanceState == null) handle(intent)
         setContent {
             Box(Modifier.fillMaxSize().background(C.bg).safeDrawingPadding()) {
                 val s = screen
@@ -60,6 +61,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("screen", screen) }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 

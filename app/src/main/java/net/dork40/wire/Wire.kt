@@ -23,11 +23,11 @@ import net.dork40.wire.net.DirectoryLogin
 import net.dork40.wire.net.P2PConnector
 import net.dork40.wire.net.Rtc
 import net.dork40.wire.net.TlsStream
-import net.dork40.wire.proto.ByteStream
 import net.dork40.wire.proto.FileTransfer
 import net.dork40.wire.proto.Frames
 import net.dork40.wire.proto.Handshake
 import net.dork40.wire.proto.Identity
+import net.dork40.wire.proto.Outbox
 import net.dork40.wire.proto.Session
 import net.dork40.wire.proto.Receipts
 import net.dork40.wire.proto.ShareLines
@@ -49,14 +49,21 @@ private const val TAG = "wire"
 private const val P2P_CONNECT_SECONDS = 45L
 
 /** One authenticated, encrypted data channel to one person. */
-class PeerLink(val name: String, val stream: ByteStream, val session: Session) {
+class PeerLink(val name: String, val stream: DataChannelStream, val session: Session) {
     @Volatile var alive = true
+    /** Chat messages, edits and deletes leave one at a time, so they arrive in the order they were written. */
+    val ordered: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor()
     fun send(packet: JSONObject) {
         if (!alive) throw IOException("not connected")
         synchronized(this) { Frames.send(stream, packet) }
     }
     fun control(frame: JSONObject) = send(session.control(frame))
-    fun close() { alive = false; stream.close() }
+    fun sendBinary(body: ByteArray) {
+        if (!alive) throw IOException("not connected")
+        val frame = Frames.encodeBinary(body)
+        synchronized(this) { stream.write(frame) }
+    }
+    fun close() { alive = false; stream.close(); ordered.shutdown() }
 }
 
 /** The whole client: directory session, P2P links, chats, transfers. State is Compose-observable. */
@@ -90,7 +97,11 @@ object Wire {
     private val links = ConcurrentHashMap<String, PeerLink>()
     private class Expected(val pub: ByteArray, val event: CountDownLatch = CountDownLatch(1))
     private val expected = ConcurrentHashMap<String, Expected>()
-    private val outbox = ConcurrentHashMap<String, MutableList<JSONObject>>()
+    private val outbox = ConcurrentHashMap<String, Outbox>()
+    private val lastAsk = ConcurrentHashMap<String, Long>()
+    /** Chats whose connection dropped by itself (not closed by the other person): asked again once possible. */
+    private val dropped = ConcurrentHashMap.newKeySet<String>()
+    private val retry = Object()
     @Volatile private var connecting = false
     @Volatile private var wantOnline = false
     private var lastTypingSent = 0L
@@ -112,11 +123,14 @@ object Wire {
         me = store.loadAccount()?.identity
         loadChatIndex()
         ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { if (wantOnline && dir == null) pool.execute { connect() } }
+            override fun onAvailable(network: Network) {
+                synchronized(retry) { retry.notifyAll() } // don't sit out a long retry delay once there is a network
+                if (wantOnline && dir == null) pool.execute { connect() }
+            }
         })
         main.postDelayed(object : Runnable {
             override fun run() {
-                if (online && foreground) runCatching { send(JSONObject().put("type", "friends_list")) }
+                if (online && (foreground || outbox.values.any { !it.isEmpty() })) runCatching { send(JSONObject().put("type", "friends_list")) }
                 main.postDelayed(this, 15_000)
             }
         }, 15_000)
@@ -148,6 +162,7 @@ object Wire {
         wantOnline = false
         disconnect()
         store.signOut()
+        outbox.clear(); lastAsk.clear(); dropped.clear()
         ui { me = null; chats.clear(); friends.clear(); groups.clear() }
     }
 
@@ -167,7 +182,7 @@ object Wire {
                     Rtc.configureTurn(ready.optJSONObject("turn"))
                     p2p?.close()
                     p2p = P2PConnector(id.name, { send(it) }, ::p2pAllowed) { name, s -> pool.execute { p2pReady(name, s) } }
-                    ui { online = true; status = "online"; serverVersion = ready.optString("version") }
+                    ui { online = true; status = "online"; serverVersion = ready.optString("version"); dropInterrupted() }
                     Thread({ serverLoop(tls) }, "wire-directory").start()
                     send(JSONObject().put("type", "preferences").put("dnd", store.dnd).put("allow_group_invites", store.groupInvites))
                     send(JSONObject().put("type", "friends_list"))
@@ -176,9 +191,12 @@ object Wire {
                 } catch (e: Exception) {
                     Log.w(TAG, "directory: ${e.message}")
                     val msg = e.message ?: "unreachable"
-                    ui { status = if (msg.contains("SAFETY") || msg.contains("another identity") || msg.contains("already online")) msg else "offline" }
+                    // After a dropped connection the server can hold on to the dead one and refuse us until it notices.
+                    val held = msg.contains("already online")
+                    ui { status = if (held) "server still busy with your old connection" else if (msg.contains("SAFETY") || msg.contains("another identity")) msg else "offline" }
                     if (msg.contains("SAFETY") || msg.contains("another identity")) { wantOnline = false; return }
-                    Thread.sleep(delay); delay = minOf(delay * 2, 60_000)
+                    synchronized(retry) { retry.wait(if (held) 5000 else delay) }
+                    delay = minOf(delay * 2, 60_000)
                 }
             }
         } finally { connecting = false }
@@ -214,7 +232,8 @@ object Wire {
         }
         if (dir === tls) {
             dir = null
-            ui { online = false; status = "offline" }
+            // A request the server never answered would otherwise block asking again after the reconnect.
+            ui { online = false; status = "offline"; chats.values.filter { it.link == LinkState.ASKING }.forEach { it.link = LinkState.NONE } }
             if (wantOnline) pool.execute { Thread.sleep(1500); connect() }
         }
     }
@@ -225,7 +244,7 @@ object Wire {
                 val list = p.optJSONArray("users") ?: JSONArray()
                 val fs = (0 until list.length()).map { list.getJSONObject(it) }.map { Friend(it.getString("name"), it.optBoolean("online"), it.optBoolean("dnd")) }
                 val reqs = p.optJSONArray("requests")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-                ui { friends.clear(); friends.addAll(fs.sortedBy { it.name.lowercase() }); friendRequests.clear(); friendRequests.addAll(reqs) }
+                ui { friends.clear(); friends.addAll(fs.sortedBy { it.name.lowercase() }); friendRequests.clear(); friendRequests.addAll(reqs); resumeChats() }
             }
             "friend_request" -> p.optString("from").takeIf { it.isNotEmpty() }?.let { n -> ui { if (n !in friendRequests) friendRequests.add(n) } }
             "friend_added", "friend_removed", "friend_declined" -> { ui { notice = when (p.optString("type")) {
@@ -321,11 +340,19 @@ object Wire {
             stream.onClosed = { onLinkClosed(link) }
             if (stream.closed) { onLinkClosed(link); return }
             expected.remove(name.lowercase(), entry)
+            dropped.remove(name.lowercase())
             entry.event.countDown()
             val chat = chatFor(dmKey(session.peerName))
-            ui { chat.link = LinkState.OPEN }
+            val path = {
+                ui { if (links[link.name.lowercase()] === link) { chat.route = stream.obs.route; chat.interrupted = stream.obs.interrupted } }
+                if (stream.obs.interrupted) main.postDelayed({ dropInterrupted() }, 8_000)
+                Unit
+            }
+            stream.obs.onPath = path
+            path()
             Thread({ readLoop(link) }, "wire-peer-$name").start()
-            flushOutbox(link)
+            // Loading the chat puts messages from before a restart back in the outbox.
+            ui { chat.link = LinkState.OPEN; loadMessages(chat); flushOutbox(link) }
         } catch (e: Exception) {
             Log.w(TAG, "p2p with $name refused: ${e.message}")
             stream.close()
@@ -336,7 +363,8 @@ object Wire {
         link.alive = false
         if (links.remove(link.name.lowercase(), link)) {
             val chat = chats[dmKey(link.name)]
-            ui { chat?.link = LinkState.NONE }
+            if (link.stream.obs.interrupted) dropped.add(link.name.lowercase())
+            ui { chat?.link = LinkState.NONE; chat?.interrupted = false; resumeChats() }
             shareOffers.entries.filter { it.value.first.equals(link.name, true) }.forEach { (id, _) ->
                 shareOffers.remove(id)
                 ui { chat?.let { endShareLines(it, id, "${link.name}'s screen share ended (connection lost).") }; ShareSession.stopped(id) }
@@ -380,10 +408,30 @@ object Wire {
         return links[name.lowercase()]?.takeIf { it.alive } ?: run { expected.remove(name.lowercase(), e); throw IOException("could not reach $name peer-to-peer") }
     }
 
+    /** After a network change the old path never comes back; start over instead of waiting for ICE to give up. */
+    private fun dropInterrupted() {
+        if (online) links.values.filter { it.stream.obs.interrupted }.forEach { l -> pool.execute { l.close(); onLinkClosed(l) } }
+    }
+
+    private fun box(peer: String) = outbox.getOrPut(peer.lowercase()) { Outbox() }
+
     private fun flushOutbox(link: PeerLink) {
-        val box = outbox.remove(link.name.lowercase()) ?: return
-        val items = synchronized(box) { box.toList() }
-        for (p in items) runCatching { link.send(link.session.message(p.getString("__text"), p.getString("__id"))) }
+        runCatching { link.ordered.execute {
+            for ((id, text) in box(link.name).take(link)) try { link.send(link.session.message(text, id)) } catch (e: Exception) { Log.w(TAG, "message to ${link.name} held: ${e.message}"); break }
+        } }
+    }
+
+    /** Ask again for chats that dropped: the one on screen, and any with messages the other side hasn't got. Main thread. */
+    private fun resumeChats() {
+        if (!online) return
+        val now = System.currentTimeMillis()
+        val open = visibleChat?.takeIf { foreground && it.startsWith("dm:") }?.substringAfter(':')?.takeIf { it in dropped }
+        val waiting = outbox.filterValues { !it.isEmpty() }.keys
+        for (peer in (waiting + listOfNotNull(open)).toSet()) {
+            if (friends.none { it.name.equals(peer, true) && it.online } || chats[dmKey(peer)]?.link != LinkState.NONE) continue
+            if (now - (lastAsk[peer] ?: 0L) < 20_000) continue
+            openDirect(peer)
+        }
     }
 
     // ===================================================================== chats
@@ -410,6 +458,7 @@ object Wire {
         val arr = store.loadHistory(chat.key)
         val list = (0 until arr.length()).mapNotNull { runCatching { Msg.fromJson(arr.getJSONObject(it)) }.getOrNull() }
         chat.messages.addAll(0, list.filter { m -> chat.messages.none { it.id == m.id } })
+        if (!chat.group) chat.messages.filter { it.mine && it.pending && !it.deleted }.forEach { box(chat.key.substringAfter(':')).add(it.id, it.text) }
     }
 
     private fun loadChatIndex() {
@@ -443,6 +492,7 @@ object Wire {
         val chat = chatFor(dmKey(name), name)
         if (links[name.lowercase()]?.alive == true) { chat.link = LinkState.OPEN; return }
         if (chat.link == LinkState.ASKING || chat.link == LinkState.CONNECTING) return
+        lastAsk[name.lowercase()] = System.currentTimeMillis()
         if (trySend(JSONObject().put("type", "open").put("to", name))) chat.link = LinkState.ASKING
     }
 
@@ -458,31 +508,20 @@ object Wire {
         if (body.length > FileTransfer.MAX_MESSAGE_CHARS) { notice = "Message is too long."; return }
         val id = WireCrypto.newId()
         val name = me?.name ?: return
-        add(chat, Msg(id, name, body, System.currentTimeMillis(), true))
+        add(chat, Msg(id, name, body, System.currentTimeMillis(), true).apply { pending = !chat.group })
         if (chat.group) {
             val g = groups[chat.key.substringAfter(':')] ?: return
             val frame = JSONObject().put("kind", "group_message").put("group", g.getString("name")).put("id", id).put("text", body)
             fanOut(g, frame)
         } else {
             val peer = chat.key.substringAfter(':')
+            box(peer).add(id, body)
             val link = links[peer]
-            if (link?.alive == true) pool.execute { try { link.send(link.session.message(body, id)) } catch (e: Exception) { queue(peer, body, id) } }
-            else queue(peer, body, id)
+            if (link?.alive == true) { flushOutbox(link); return }
+            // Held until the channel opens; the directory has no offline queue, so nothing leaves the phone before then.
+            if (!online) notice = "You're offline. The message sends when you're both back."
+            else if (chat.link == LinkState.NONE) { openDirect(peer); notice = "Asking ${chat.title} to connect; the message sends once they accept." }
         }
-    }
-
-    private fun queue(peer: String, body: String, id: String) {
-        // Held until the channel opens; the directory has no offline queue, so nothing leaves the phone before then.
-        val chat = chatFor(dmKey(peer))
-        pool.execute {
-            val box = outbox.getOrPut(peer) { mutableListOf() }
-            val link = links[peer]
-            if (link?.alive == true) runCatching { link.send(link.session.message(body, id)) } else {
-                synchronized(box) { box.add(JSONObject().put("__text", body).put("__id", id)) }
-                ui { openDirect(peer) }
-            }
-        }
-        if (chat.link == LinkState.NONE) ui { notice = "Asking ${chat.title} to connect; the message sends once they accept." }
     }
 
     private fun fanOut(group: JSONObject, frame: JSONObject) {
@@ -503,14 +542,16 @@ object Wire {
 
     fun editMessage(chat: Chat, msg: Msg, text: String) {
         msg.text = text; msg.edited = true; persist(chat)
+        outbox[chat.key.substringAfter(':')]?.edit(msg.id, text)
         val link = links[chat.key.substringAfter(':')] ?: return
-        pool.execute { runCatching { link.control(JSONObject().put("kind", "message_edit").put("id", msg.id).put("text", text)) } }
+        runCatching { link.ordered.execute { runCatching { link.control(JSONObject().put("kind", "message_edit").put("id", msg.id).put("text", text)) } } }
     }
 
     fun deleteMessage(chat: Chat, msg: Msg) {
-        msg.deleted = true; msg.text = ""; persist(chat)
+        msg.deleted = true; msg.text = ""; msg.pending = false; persist(chat)
+        outbox[chat.key.substringAfter(':')]?.confirmed(msg.id)
         val link = links[chat.key.substringAfter(':')] ?: return
-        pool.execute { runCatching { link.control(JSONObject().put("kind", "message_delete").put("id", msg.id)) } }
+        runCatching { link.ordered.execute { runCatching { link.control(JSONObject().put("kind", "message_delete").put("id", msg.id)) } } }
     }
 
     fun react(chat: Chat, msg: Msg, reaction: String) {
@@ -534,7 +575,7 @@ object Wire {
             while (link.alive) {
                 val p = Frames.recv(link.stream)
                 val type = p.optString("type")
-                if (type in setOf("control", "image", "voice", "audio", "file_relay", "msg") && !link.session.acceptNonce(p.opt("nonce"))) continue
+                if (type in setOf("control", "image", "voice", "audio", "file_relay", "file_bin", "msg") && !link.session.acceptNonce(p.opt("nonce"))) continue
                 try { onPeer(link, p) } catch (e: Exception) { Log.w(TAG, "drop $type from ${link.name}: $e") }
             }
         } catch (e: Exception) {
@@ -559,6 +600,7 @@ object Wire {
             "control" -> onControl(link, chat, JSONObject(String(s.open(p, Session.AAD_CONTROL))))
             "image" -> onImage(link, chat, JSONObject(String(s.open(p, Session.AAD_IMAGE))))
             "file_relay" -> onFileFrame(link, JSONObject(String(s.open(p, Session.AAD_FILE))))
+            "file_bin" -> { val (head, data) = s.openFileBin(p.get("blob") as ByteArray); if (head.optString("kind") == "chunk") onFileFrame(link, head, data) }
             "voice" -> {
                 val f = JSONObject(String(s.open(p, Session.AAD_VOICE)))
                 if (f.optString("kind") == "offer") system(chat, "${link.name} started a voice call. Voice calls are not supported in the Android app yet.")
@@ -571,7 +613,8 @@ object Wire {
         when (c.optString("kind")) {
             "typing" -> ui { chat.typingUntil = System.currentTimeMillis() + 5000 }
             "message_delivered", "message_read" -> ui {
-                chat.messages.firstOrNull { it.id == id && it.mine }?.let { it.delivered = true; if (c.optString("kind") == "message_read") it.read = true; persist(chat) }
+                outbox[link.name.lowercase()]?.confirmed(id)
+                chat.messages.firstOrNull { it.id == id && it.mine }?.let { it.delivered = true; it.pending = false; if (c.optString("kind") == "message_read") it.read = true; persist(chat) }
             }
             "message_edit" -> ui { chat.messages.firstOrNull { it.id == id && !it.mine && it.from.equals(link.name, true) }?.let {
                 val t = c.optString("text"); if (t.length <= FileTransfer.MAX_MESSAGE_CHARS) { it.text = t; it.edited = true; persist(chat) } } }
@@ -715,8 +758,9 @@ object Wire {
                 while (true) {
                     val chunk = FileTransfer.readUpTo(inp, FileTransfer.CHUNK_BYTES)
                     if (chunk.isEmpty()) break
-                    link.send(link.session.file(JSONObject().put("kind", "chunk").put("id", id).put("offset", sent)
-                        .put("sha256", FileTransfer.sha256Hex(chunk)).put("data", b64(chunk))))
+                    val head = JSONObject().put("kind", "chunk").put("id", id).put("offset", sent).put("sha256", FileTransfer.sha256Hex(chunk))
+                    if (link.session.binaryFiles) link.sendBinary(link.session.fileBin(head, chunk))
+                    else link.send(link.session.file(head.put("data", b64(chunk))))
                     sent += chunk.size
                     if (System.currentTimeMillis() - last > 250) { last = System.currentTimeMillis(); val p = sent.toFloat() / att.size; ui { att.progress = p } }
                 }
@@ -800,7 +844,7 @@ object Wire {
         }
     }
 
-    private fun onFileFrame(link: PeerLink, f: JSONObject) {
+    private fun onFileFrame(link: PeerLink, f: JSONObject, raw: ByteArray? = null) {
         val id = f.optString("id")
         val st = inFiles[id]?.takeIf { !it.image && it.peer.equals(link.name, true) } ?: return
         try {
@@ -813,7 +857,7 @@ object Wire {
                     ui { st.att.state = Att.RECEIVING; st.att.detail = "Receiving" }
                 }
                 "chunk" -> {
-                    val data = unb64(f.optString("data"))
+                    val data = raw ?: unb64(f.optString("data"))
                     if (data.isEmpty() || data.size > FileTransfer.CHUNK_BYTES || st.written + data.size > st.att.size || f.optLong("offset", -1) != st.written)
                         throw IOException("invalid file chunk")
                     if (!MessageDigest.isEqual(FileTransfer.sha256Hex(data).toByteArray(), f.optString("sha256").toByteArray())) throw IOException("file chunk failed verification")

@@ -94,6 +94,9 @@ class LiveInteropTest {
             assertEquals("message_read", control.getString("kind"))
             Frames.send(stream, session.file(JSONObject().put("kind", "end").put("id", id).put("size", 0)))
             assertTrue(out.waitFor("FILE").contains("\"kind\":\"end\""))
+            assertTrue(session.binaryFiles)
+            stream.write(Frames.encodeBinary(session.fileBin(JSONObject().put("kind", "chunk").put("id", id).put("offset", 0), "raw bytes".toByteArray())))
+            assertEquals("BIN chunk raw bytes", out.waitFor("BIN"))
             stream.close()
         } finally { proc.destroy() }
     }

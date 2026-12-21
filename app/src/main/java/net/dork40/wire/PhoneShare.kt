@@ -7,6 +7,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
+import android.hardware.display.VirtualDisplay
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
 import android.os.Build
@@ -44,6 +49,7 @@ object PhoneShare {
     private var source: VideoSource? = null
     private var track: VideoTrack? = null
     private var helper: SurfaceTextureHelper? = null
+    private var turned: ComponentCallbacks? = null
 
     /** Called by ShareService once it is in the foreground with the projection grant. */
     fun begin(ctx: Context, to: String, grant: Intent) {
@@ -53,18 +59,21 @@ object PhoneShare {
         Thread {
             try {
                 val dm = ctx.resources.displayMetrics
-                val plan = ShareQuality.plan(Wire.store.shareQuality, dm.widthPixels, dm.heightPixels)
+                val plan = ShareQuality.plan(Wire.store.shareQuality, dm.widthPixels, dm.heightPixels, onCellular(ctx))
                 val w = plan.width; val h = plan.height; val fps = plan.fps
                 Rtc.init(ctx)
                 val cap = ScreenCapturerAndroid(grant, object : MediaProjection.Callback() {
                     override fun onStop() { stop() }
                 })
-                val src = Rtc.factory.createVideoSource(true)
+                // libwebrtc never lowers the resolution of "screencast" sources, it only drops frames (2-3 fps on
+                // mobile data), so auto sends ordinary video that may scale down; manual keeps every pixel.
+                val src = Rtc.factory.createVideoSource(!plan.auto)
                 val th = SurfaceTextureHelper.create("wire-screen", Rtc.egl.eglBaseContext)
                 cap.initialize(th, ctx.applicationContext, src.capturerObserver)
                 cap.startCapture(w, h, fps)
                 val vt = Rtc.factory.createVideoTrack("screen", src)
                 capturer = cap; source = src; helper = th; track = vt
+                followRotation(ctx.applicationContext, cap, th, w, h)
                 val obs = object : PcObserver() {
                     override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
                         when (s) {
@@ -82,6 +91,7 @@ object PhoneShare {
                 runCatching {
                     val p = tr.sender.parameters
                     p.degradationPreference = if (plan.auto) RtpParameters.DegradationPreference.BALANCED else RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+                    plan.maxBitrate?.let { max -> p.encodings.forEach { it.maxBitrateBps = max } }
                     tr.sender.parameters = p
                 }
                 val sdp = Sdp.localComplete(conn, obs, offer = true)
@@ -94,6 +104,33 @@ object PhoneShare {
                 stop(notify = false)
             }
         }.start()
+    }
+
+    private fun onCellular(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    }
+
+    /** Turn the capture with the phone. ScreenCapturerAndroid.changeCaptureFormat makes a second virtual display,
+     *  which Android 14+ refuses, so resize the one it has. */
+    private fun followRotation(ctx: Context, cap: ScreenCapturerAndroid, th: SurfaceTextureHelper, w: Int, h: Int) {
+        fun wide() = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val short = minOf(w, h); val long = maxOf(w, h)
+        var last = w > h
+        val cb = object : ComponentCallbacks {
+            override fun onConfigurationChanged(c: Configuration) {
+                val now = wide(); if (now == last) return
+                last = now
+                val nw = if (now) long else short; val nh = if (now) short else long
+                th.handler.post { runCatching {
+                    val f = ScreenCapturerAndroid::class.java.getDeclaredField("virtualDisplay").apply { isAccessible = true }
+                    val vd = f.get(cap) as? VirtualDisplay ?: return@runCatching
+                    th.setTextureSize(nw, nh); vd.resize(nw, nh, 400)
+                }.onFailure { Log.w("wire.share", "rotate: $it") } }
+            }
+            @Deprecated("Deprecated in Java") override fun onLowMemory() {}
+        }
+        turned = cb; ctx.registerComponentCallbacks(cb)
     }
 
     fun answered(shareId: String, answer: JSONObject) {
@@ -125,6 +162,7 @@ object PhoneShare {
     }
 
     private fun stopLocal() {
+        turned?.let { runCatching { Wire.ctx.unregisterComponentCallbacks(it) } }; turned = null
         val c = pc; val cap = capturer; val src = source; val t = track; val th = helper
         pc = null; capturer = null; source = null; track = null; helper = null
         Thread {

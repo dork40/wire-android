@@ -30,13 +30,14 @@ object ShareSession {
     var peer by mutableStateOf("")
     var state by mutableStateOf("")
     var track by mutableStateOf<VideoTrack?>(null)
+    var relayed by mutableStateOf(false)
     private var pc: PeerConnection? = null
 
     fun start(shareId: String) {
         val (from, offer) = Wire.shareOffer(shareId) ?: return
         if (!Wire.answerShare(shareId, true)) return
         stopLocal()
-        id = shareId; peer = from; state = "Connecting"
+        id = shareId; peer = from; state = "Connecting"; relayed = false
         Thread {
             try {
                 val obs = object : PcObserver() {
@@ -50,6 +51,7 @@ object ShareSession {
                     }
                 }
                 val conn = Rtc.factory.createPeerConnection(Rtc.config(), obs) ?: throw IllegalStateException("WebRTC unavailable")
+                obs.onPath = { Wire.ui { if (id == shareId) relayed = obs.route == net.dork40.wire.proto.Route.RELAY } }
                 pc = conn
                 Sdp.setRemote(conn, SessionDescription(SessionDescription.Type.fromCanonicalForm(offer.optString("type", "offer")), offer.getString("sdp")))
                 val answer = Sdp.localComplete(conn, obs, offer = false)
