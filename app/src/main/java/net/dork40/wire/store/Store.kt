@@ -84,6 +84,10 @@ class Store(context: Context) {
     var port: Int
         get() = prefs.getInt("port", DEFAULT_PORT)
         set(v) = prefs.edit().putInt("port", v).apply()
+    /** Phone screen share: "auto" (like desktop /share --quality auto) or "manual" (fixed 720p30). */
+    var shareQuality: String
+        get() = prefs.getString("share_quality", "auto")!!
+        set(v) = prefs.edit().putString("share_quality", v).apply()
     var webp: Boolean
         get() = prefs.getBoolean("webp", true)
         set(v) = prefs.edit().putBoolean("webp", v).apply()

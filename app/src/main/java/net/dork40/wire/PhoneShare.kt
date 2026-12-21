@@ -22,6 +22,8 @@ import net.dork40.wire.proto.WireCrypto
 import org.json.JSONObject
 import org.webrtc.PeerConnection
 import org.webrtc.RtpTransceiver
+import org.webrtc.RtpParameters
+import net.dork40.wire.proto.ShareQuality
 import org.webrtc.ScreenCapturerAndroid
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
@@ -51,12 +53,8 @@ object PhoneShare {
         Thread {
             try {
                 val dm = ctx.resources.displayMetrics
-                val long = maxOf(dm.widthPixels, dm.heightPixels); val short = minOf(dm.widthPixels, dm.heightPixels)
-                val scale = minOf(1f, 1280f / long)
-                // Even dimensions keep hardware encoders happy.
-                var w = (dm.widthPixels * scale).toInt() and 1.inv(); var h = (dm.heightPixels * scale).toInt() and 1.inv()
-                if (minOf(w, h) < 240) { val k = 240f / minOf(w, h); w = ((w * k).toInt() + 1) and 1.inv(); h = ((h * k).toInt() + 1) and 1.inv() }
-                val fps = 30
+                val plan = ShareQuality.plan(Wire.store.shareQuality, dm.widthPixels, dm.heightPixels)
+                val w = plan.width; val h = plan.height; val fps = plan.fps
                 Rtc.init(ctx)
                 val cap = ScreenCapturerAndroid(grant, object : MediaProjection.Callback() {
                     override fun onStop() { stop() }
@@ -78,10 +76,17 @@ object PhoneShare {
                 }
                 val conn = Rtc.factory.createPeerConnection(Rtc.config(), obs) ?: throw IllegalStateException("WebRTC unavailable")
                 pc = conn
-                conn.addTransceiver(vt, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY))
+                val tr = conn.addTransceiver(vt, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY))
+                // Auto lets WebRTC trade resolution and frame rate against bandwidth/CPU (BALANCED);
+                // manual keeps the chosen resolution and drops frames instead.
+                runCatching {
+                    val p = tr.sender.parameters
+                    p.degradationPreference = if (plan.auto) RtpParameters.DegradationPreference.BALANCED else RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+                    tr.sender.parameters = p
+                }
                 val sdp = Sdp.localComplete(conn, obs, offer = true)
                 val offer = JSONObject().put("id", shareId).put("sdp", sdp).put("type", "offer")
-                    .put("resolution", org.json.JSONArray().put(w).put(h)).put("fps", fps).put("codec", "auto")
+                    .put("resolution", org.json.JSONArray().put(w).put(h)).put("fps", fps).put("codec", "auto").put("quality", plan.name)
                 Wire.sendShareControl(to, JSONObject().put("kind", "webrtc_offer").put("id", shareId).put("offer", offer))
             } catch (e: Exception) {
                 Log.w("wire.share", "phone share failed: $e")
