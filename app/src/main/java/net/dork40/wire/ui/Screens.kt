@@ -325,6 +325,8 @@ fun SettingsScreen(back: () -> Unit) {
                 SectionLabel("Sending")
                 SettingRow("Send photos as WebP", "Large photos are re-encoded when that makes them at least 10% smaller.", { Toggle(s.webp) { s.webp = it; tick++ } })
                 SettingRow("Download photos automatically", "Photos from people you chat with start downloading right away.", { Toggle(s.autoImages) { s.autoImages = it; tick++ } })
+                SettingRow("Screen share quality", if (s.shareQuality == "auto") "Auto: up to 1080p, resolution and frame rate adjust to the connection." else "Manual: fixed 720p at 30 fps.",
+                    { Text(if (s.shareQuality == "auto") "Auto" else "720p", style = T.small) }) { s.shareQuality = if (s.shareQuality == "auto") "manual" else "auto"; tick++ }
                 SectionLabel("Privacy")
                 SettingRow("Accept chats from friends", "Friends can open a chat without you tapping Accept.", { Toggle(s.autoAccept) { s.autoAccept = it; tick++ } })
                 SettingRow("Allow group invites", "When off, nobody can invite you to a group.", { Toggle(s.groupInvites) { s.groupInvites = it; Wire.syncPreferences(); tick++ } })
