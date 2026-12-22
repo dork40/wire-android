@@ -102,6 +102,7 @@ object Wire {
     /** Chats whose connection dropped by itself (not closed by the other person): asked again once possible. */
     private val dropped = ConcurrentHashMap.newKeySet<String>()
     private val retry = Object()
+    private var hurry = false // guarded by retry
     @Volatile private var connecting = false
     @Volatile private var wantOnline = false
     private var lastTypingSent = 0L
@@ -124,9 +125,10 @@ object Wire {
         loadChatIndex()
         ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                synchronized(retry) { retry.notifyAll() } // don't sit out a long retry delay once there is a network
-                if (wantOnline && dir == null) pool.execute { connect() }
+                if (wantOnline) goOnline()
             }
+            // Android cuts the network of apps behind other apps; coming back is not a new network.
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) { if (!blocked && wantOnline) goOnline() }
         })
         main.postDelayed(object : Runnable {
             override fun run() {
@@ -167,7 +169,12 @@ object Wire {
     }
 
     // ===================================================================== directory
-    fun goOnline() { wantOnline = true; if (dir == null) pool.execute { connect() } }
+    /** Connect now, also when a failed attempt is sitting out its retry delay. */
+    fun goOnline() {
+        wantOnline = true
+        synchronized(retry) { hurry = true; retry.notifyAll() }
+        if (dir == null) pool.execute { connect() }
+    }
 
     private fun connect() {
         val id = me ?: return
@@ -195,8 +202,11 @@ object Wire {
                     val held = msg.contains("already online")
                     ui { status = if (held) "server still busy with your old connection" else if (msg.contains("SAFETY") || msg.contains("another identity")) msg else "offline" }
                     if (msg.contains("SAFETY") || msg.contains("another identity")) { wantOnline = false; return }
-                    synchronized(retry) { retry.wait(if (held) 5000 else delay) }
-                    delay = minOf(delay * 2, 60_000)
+                    synchronized(retry) {
+                        if (!hurry) retry.wait(if (held) 5000 else delay)
+                        delay = if (hurry) 2000 else minOf(delay * 2, 60_000)
+                        hurry = false
+                    }
                 }
             }
         } finally { connecting = false }
@@ -691,6 +701,7 @@ object Wire {
         if (chat.group) { notice = "Files go to one person at a time; open a direct chat."; return }
         val peer = chat.key.substringAfter(':')
         pool.execute {
+            var shown: Attachment? = null
             try {
                 var (name, size) = describe(uri)
                 name = FileTransfer.safeName(name)
@@ -710,13 +721,29 @@ object Wire {
                 val st = OutFile(att, chat, uri, source, offer, image)
                 outFiles[id] = st
                 add(chat, Msg(WireCrypto.newId(), me!!.name, "", System.currentTimeMillis(), true, att))
-                val link = links[peer]?.takeIf { it.alive } ?: throw IOException("Connect to ${chat.title} first.")
+                shown = att
+                val link = awaitLink(chat, peer, att)
                 if (image) link.send(link.session.image(JSONObject(offer.toString()).put("kind", "offer")))
                 else link.control(JSONObject().put("kind", "file_offer").put("offer", JSONObject(offer.toString())
                     .put("token", WireCrypto.hex(WireCrypto.randomBytes(32))).put("contents", JSONArray())))
             } catch (e: Exception) {
-                ui { notice = e.message ?: "Could not send the file." }
+                val failed = shown?.also { outFiles.remove(it.id) }
+                ui { notice = e.message ?: "Could not send the file."; failed?.let { it.state = Att.FAILED; it.detail = "Not sent"; persist(chat) } }
             }
+        }
+    }
+
+    /** Choosing a file puts another app in front, and Android may drop our connections meanwhile: get the chat back first. */
+    private fun awaitLink(chat: Chat, peer: String, att: Attachment): PeerLink {
+        val until = System.currentTimeMillis() + 60_000
+        while (true) {
+            links[peer]?.takeIf { it.alive && !it.stream.obs.interrupted }?.let { ui { att.detail = "Waiting for them to accept" }; return it }
+            if (System.currentTimeMillis() > until) throw IOException("Not connected to ${chat.title}, so the file was not sent.")
+            ui {
+                att.detail = "Waiting for the connection"
+                if (online && chat.link == LinkState.NONE && System.currentTimeMillis() - (lastAsk[peer] ?: 0L) > 15_000) openDirect(peer)
+            }
+            Thread.sleep(500)
         }
     }
 
