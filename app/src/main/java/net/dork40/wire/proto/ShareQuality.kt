@@ -3,8 +3,11 @@ package net.dork40.wire.proto
 /** Capture size for a phone screen share; mirrors desktop `/share --quality auto|manual`. */
 object ShareQuality {
     const val CELLULAR_MAX_BPS = 2_500_000
+    const val WIFI_MAX_BPS = 8_000_000
 
-    data class Plan(val name: String, val width: Int, val height: Int, val fps: Int, val auto: Boolean, val maxBitrate: Int? = null)
+    data class Plan(val name: String, val width: Int, val height: Int, val fps: Int, val auto: Boolean, val maxBitrate: Int? = null) {
+        val startBitrate get() = if (maxBitrate == null) 4_000_000 else 800_000
+    }
 
     /** auto: long side up to 1920 (WebRTC then scales down under load); manual: long side 1280, 30 fps.
      *  Never upscales, keeps the short side >= 240 and both sides even (hardware encoders). */

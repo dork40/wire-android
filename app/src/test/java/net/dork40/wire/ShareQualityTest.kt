@@ -20,4 +20,9 @@ class ShareQualityTest {
         val p = ShareQuality.plan("auto", 721, 1281)
         assertEquals(720, p.width); assertEquals(1280, p.height)
     }
+    @Test fun startsHigherOnWifiThanOnMobileData() {
+        assertEquals(4_000_000, ShareQuality.plan("auto", 1080, 2424).startBitrate)
+        val mobile = ShareQuality.plan("auto", 1080, 2424, cellular = true)
+        assertTrue(mobile.startBitrate < mobile.maxBitrate!!)
+    }
 }

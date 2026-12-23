@@ -78,7 +78,7 @@ object PhoneShare {
                     override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
                         when (s) {
                             PeerConnection.PeerConnectionState.CONNECTED -> Wire.ui { if (id == shareId) state = "Live · $to is watching" }
-                            PeerConnection.PeerConnectionState.FAILED -> Wire.ui { if (id == shareId) { state = "Connection failed" }; stop() }
+                            PeerConnection.PeerConnectionState.FAILED -> stop(say = "Connection failed")
                             else -> {}
                         }
                     }
@@ -91,19 +91,37 @@ object PhoneShare {
                 runCatching {
                     val p = tr.sender.parameters
                     p.degradationPreference = if (plan.auto) RtpParameters.DegradationPreference.BALANCED else RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
-                    plan.maxBitrate?.let { max -> p.encodings.forEach { it.maxBitrateBps = max } }
+                    // Capture follows the display (up to 120 Hz); more than 60 only costs battery.
+                    p.encodings.forEach { it.maxBitrateBps = plan.maxBitrate ?: ShareQuality.WIFI_MAX_BPS; it.maxFramerate = if (onCellular(ctx)) plan.fps else 60 }
                     tr.sender.parameters = p
                 }
+                // WebRTC starts at 300 kbps and a mostly still screen never sends enough to raise that, which left the
+                // picture at 318x720 on good Wi-Fi: begin higher, it still backs off when the line is slower.
+                conn.setBitrate(null, plan.startBitrate, plan.maxBitrate ?: ShareQuality.WIFI_MAX_BPS)
                 val sdp = Sdp.localComplete(conn, obs, offer = true)
                 val offer = JSONObject().put("id", shareId).put("sdp", sdp).put("type", "offer")
                     .put("resolution", org.json.JSONArray().put(w).put(h)).put("fps", fps).put("codec", "auto").put("quality", plan.name)
                 Wire.sendShareControl(to, JSONObject().put("kind", "webrtc_offer").put("id", shareId).put("offer", offer))
+                logStats(conn, shareId)
             } catch (e: Exception) {
                 Log.w("wire.share", "phone share failed: $e")
-                Wire.ui { state = "Could not share: ${e.message}" }
-                stop(notify = false)
+                stop(notify = false, say = "Could not share: ${e.message}")
             }
         }.start()
+    }
+
+    /** One line now and then in logcat: what is really sent and what holds it back. */
+    private fun logStats(conn: PeerConnection, shareId: String) {
+        while (id == shareId && pc === conn) {
+            Thread.sleep(5000)
+            if (pc !== conn) return
+            runCatching { conn.getStats { r ->
+                val out = r.statsMap.values.firstOrNull { it.type == "outbound-rtp" }?.members ?: return@getStats
+                val pair = r.statsMap.values.firstOrNull { it.type == "candidate-pair" && it.members["nominated"] == true }?.members
+                Log.i("wire.share", "sending ${out["frameWidth"]}x${out["frameHeight"]} ${out["framesPerSecond"]} fps, target ${out["targetBitrate"]}, " +
+                    "line ${pair?.get("availableOutgoingBitrate")}, held back by ${out["qualityLimitationReason"]}, encoder ${out["encoderImplementation"]}")
+            } }
+        }
     }
 
     private fun onCellular(ctx: Context): Boolean {
@@ -140,7 +158,7 @@ object PhoneShare {
             try {
                 Sdp.setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, answer.getString("sdp")))
                 Wire.ui { if (id == shareId) state = "Connecting to $peer" }
-            } catch (e: Exception) { Wire.ui { state = "Share failed: ${e.message}" }; stop() }
+            } catch (e: Exception) { stop(say = "Share failed: ${e.message}") }
         }.start()
     }
 
@@ -148,14 +166,14 @@ object PhoneShare {
     fun remoteEnded(shareId: String, declined: Boolean) {
         if (shareId != id) return
         val who = peer
-        stop(notify = false)
-        Wire.ui { state = if (declined) "$who declined" else "$who stopped watching" }
+        stop(notify = false, say = if (declined) "$who declined" else "$who stopped watching")
     }
 
-    fun stop(notify: Boolean = true) {
+    /** [say] stays in the chat until dismissed; nothing to say when you ended it yourself. */
+    fun stop(notify: Boolean = true, say: String = "") {
         val current = id
         val to = peer
-        Wire.ui { id = null }
+        if (current != null) Wire.ui { id = null; state = say }
         stopLocal()
         if (notify && current != null) Wire.pool.execute { runCatching { Wire.sendShareControl(to, JSONObject().put("kind", "webrtc_stop").put("id", current)) } }
         runCatching { Wire.ctx.stopService(Intent(Wire.ctx, ShareService::class.java)) }
