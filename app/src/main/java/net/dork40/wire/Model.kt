@@ -40,18 +40,21 @@ class Msg(
     var read by mutableStateOf(false)
     var edited by mutableStateOf(false)
     var deleted by mutableStateOf(false)
+    /** Mine, and the other side has not confirmed it yet: it is sent again on the next connection. */
+    var pending by mutableStateOf(false)
     var reactions by mutableStateOf(listOf<String>())
     /** A screen-share offer waiting for the user. */
     var shareId by mutableStateOf<String?>(null)
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("from", from).put("text", text).put("time", time).put("mine", mine)
-        .put("system", system).put("delivered", delivered).put("read", read).put("edited", edited).put("deleted", deleted)
+        .put("system", system).put("delivered", delivered).put("read", read).put("edited", edited).put("deleted", deleted).put("pending", pending)
         .apply { attachment?.let { put("att", it.toJson()) }; replyTo?.let { put("reply_to", it) } }
 
     companion object {
-        fun fromJson(o: JSONObject) = Msg(o.getString("id"), o.getString("from"), o.optString("text"), o.optLong("time"), o.optBoolean("mine"),
+        fun fromJson(o: JSONObject) = Msg(o.getString("id"), o.getString("from"),
+            o.optString("text").let { if (o.optBoolean("system")) net.dork40.wire.proto.ShareLines.staleOnLoad(it) else it }, o.optLong("time"), o.optBoolean("mine"),
             o.optJSONObject("att")?.let { Attachment.fromJson(it) }, o.optBoolean("system"), o.optString("reply_to").ifEmpty { null }).apply {
-            delivered = o.optBoolean("delivered"); read = o.optBoolean("read"); edited = o.optBoolean("edited"); deleted = o.optBoolean("deleted")
+            delivered = o.optBoolean("delivered"); read = o.optBoolean("read"); edited = o.optBoolean("edited"); deleted = o.optBoolean("deleted"); pending = o.optBoolean("pending")
         }
     }
 }
@@ -60,6 +63,9 @@ class Chat(val key: String, val title: String) {
     val group get() = key.startsWith("group:")
     val messages = mutableStateListOf<Msg>()
     var link by mutableStateOf(LinkState.NONE)
+    var route by mutableStateOf(net.dork40.wire.proto.Route.UNKNOWN)
+    /** The path dropped but may come back (ICE "disconnected"). */
+    var interrupted by mutableStateOf(false)
     var typingUntil by mutableLongStateOf(0L)
     var unread by androidx.compose.runtime.mutableIntStateOf(0)
     var lastActivity by mutableLongStateOf(0L)

@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,7 +63,7 @@ import net.dork40.wire.Wire
 @Composable
 fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
     val ctx = LocalContext.current
-    var draft by remember(chat.key) { mutableStateOf("") }
+    var draft by androidx.compose.runtime.saveable.rememberSaveable(chat.key) { mutableStateOf("") }
     var attachSheet by remember { mutableStateOf(false) }
     var safetySheet by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Msg?>(null) }
@@ -81,6 +82,15 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
     LaunchedEffect(chat.key) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     LaunchedEffect(chat.messages.size) { if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.size - 1); chat.unread = 0 }
 
+    // The keyboard or a share bar shrinks the list: keep the newest lines in view.
+    LaunchedEffect(chat.key) {
+        var before = 0
+        androidx.compose.runtime.snapshotFlow { list.layoutInfo.viewportSize.height }.collect { h ->
+            if (h in 1 until before) list.scrollBy((before - h).toFloat())
+            before = h
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let { Wire.sendAttachment(chat, it) } }
     val project = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val data = r.data
@@ -92,7 +102,8 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
     val sub = when {
         chat.typingUntil > now -> "typing…"
         chat.group -> group?.let { g -> val m = g.optJSONArray("members"); "${m?.length() ?: 0} members · each message goes to everyone directly" } ?: "Group"
-        chat.link == LinkState.OPEN -> "connected directly · end-to-end encrypted"
+        chat.link == LinkState.OPEN && chat.interrupted -> "connection interrupted, reconnecting…"
+        chat.link == LinkState.OPEN -> "${chat.route.label} · end-to-end encrypted"
         chat.link == LinkState.ASKING -> "waiting for $peer to accept"
         chat.link == LinkState.CONNECTING -> "connecting peer-to-peer…"
         !Wire.online -> "you're offline"
@@ -109,6 +120,7 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
             }
             Hairline()
             Notice()
+            if (!chat.group) MiniShare(peer, viewShare, Modifier.align(Alignment.End).padding(end = 10.dp, top = 6.dp))
             if (PhoneShare.state.isNotEmpty() && PhoneShare.peer.equals(peer, true)) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text((if (PhoneShare.id != null) "Your screen · " else "") + PhoneShare.state, style = T.small, modifier = Modifier.weight(1f))
                 if (PhoneShare.id != null) Btn("Stop") { PhoneShare.stop() } else Link("Dismiss") { PhoneShare.state = "" }
@@ -119,7 +131,7 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
                          else "No messages yet. Messages travel directly between your devices; nothing is stored on the server.",
                         style = T.small, modifier = Modifier.padding(6.dp))
                 }
-                items(chat.messages, key = { it.id }) { m -> MessageRow(chat, m, { menuFor = m }, { ShareSession.start(it); viewShare() }) }
+                items(chat.messages, key = { it.id }) { m -> MessageRow(chat, m, { menuFor = m }, { if (ShareSession.id != it || ShareSession.track == null) ShareSession.start(it); viewShare() }) }
             }
             Composer(draft, { draft = it; Wire.typing(chat) }, editing != null, { attachSheet = true }) {
                 val e = editing
@@ -182,7 +194,7 @@ private fun MessageRow(chat: Chat, m: Msg, onLong: () -> Unit, onShare: (String)
             Box(Modifier.width(2.dp).height(18.dp).background(C.line))
             Spacer(Modifier.width(10.dp))
             Text(m.text, style = T.small, modifier = Modifier.weight(1f))
-            m.shareId?.let { id -> Btn("View", primary = true) { onShare(id) } }
+            m.shareId?.let { id -> Btn(if (ShareSession.id == id) "Open" else "View", primary = true) { onShare(id) } }
         }
         return
     }
@@ -203,7 +215,7 @@ private fun MessageRow(chat: Chat, m: Msg, onLong: () -> Unit, onShare: (String)
                 if (m.reactions.isNotEmpty()) Text(m.reactions.joinToString(" ") { it.substringAfter(':') } + "  ", style = T.tiny)
                 if (m.edited && !m.deleted) Text("edited  ", style = T.tiny)
                 Text(clock(m.time), style = T.tiny)
-                if (m.mine && !chat.group && m.attachment == null) Text(if (m.read) "  read" else if (m.delivered) "  delivered" else "  sent", style = T.tiny)
+                if (m.mine && !chat.group && m.attachment == null) Text(if (m.read) "  read" else if (m.delivered) "  delivered" else if (m.pending && chat.link != LinkState.OPEN) "  waiting to send" else "  sent", style = T.tiny)
             }
         }
     }
@@ -271,35 +283,57 @@ private fun Composer(value: String, onChange: (String) -> Unit, editing: Boolean
 }
 
 // ============================================================================ screen share viewer
+/** The incoming stream, letterboxed to its own aspect (a fixed-size SurfaceViewRenderer would crop). */
 @Composable
-fun ShareScreen(back: () -> Unit) {
+fun ShareVideo(track: org.webrtc.VideoTrack, modifier: Modifier = Modifier, onTop: Boolean = false) {
+    var aspect by remember { androidx.compose.runtime.mutableFloatStateOf(16f / 9f) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { c -> org.webrtc.SurfaceViewRenderer(c).apply {
+                init(net.dork40.wire.net.Rtc.egl.eglBaseContext, object : org.webrtc.RendererCommon.RendererEvents {
+                    override fun onFirstFrameRendered() {}
+                    override fun onFrameResolutionChanged(w: Int, h: Int, rotation: Int) {
+                        val (fw, fh) = if (rotation % 180 == 0) w to h else h to w
+                        if (fw > 0 && fh > 0) post { aspect = fw.toFloat() / fh }
+                    }
+                })
+                setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                setEnableHardwareScaler(true)
+                // The mini view floats over the chat list: keep its surface above other views.
+                if (onTop) setZOrderMediaOverlay(true)
+            } },
+            modifier = Modifier.fillMaxWidth().aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f),
+            update = { r -> track.addSink(r) },
+            onRelease = { r -> runCatching { track.removeSink(r) }; r.release() },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+/** Their stream, small, over the chat while the viewer is minimized (e.g. while you share your own screen). */
+@Composable
+fun MiniShare(peer: String, open: () -> Unit, modifier: Modifier = Modifier) {
+    val track = ShareSession.track
+    if (ShareSession.id == null || track == null || !ShareSession.peer.equals(peer, true)) return
+    Column(modifier.width(150.dp).clip(R8).background(androidx.compose.ui.graphics.Color.Black).border(1.dp, C.line, R8)
+        .combinedClickable(onClick = open)) {
+        ShareVideo(track, Modifier.fillMaxWidth().heightIn(max = 220.dp), onTop = true)
+        Text("${ShareSession.peer} · tap to enlarge", style = T.tiny.copy(color = C.text), maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+    }
+}
+
+@Composable
+fun ShareScreen(minimize: () -> Unit, close: () -> Unit) {
     val track = ShareSession.track
     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
-        var aspect by remember { androidx.compose.runtime.mutableFloatStateOf(16f / 9f) }
-        if (track != null) {
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory = { c -> org.webrtc.SurfaceViewRenderer(c).apply {
-                    // A fixed-size SurfaceViewRenderer crops; size the view to the frame's aspect instead (letterbox).
-                    init(net.dork40.wire.net.Rtc.egl.eglBaseContext, object : org.webrtc.RendererCommon.RendererEvents {
-                        override fun onFirstFrameRendered() {}
-                        override fun onFrameResolutionChanged(w: Int, h: Int, rotation: Int) {
-                            val (fw, fh) = if (rotation % 180 == 0) w to h else h to w
-                            if (fw > 0 && fh > 0) post { aspect = fw.toFloat() / fh }
-                        }
-                    })
-                    setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                    setEnableHardwareScaler(true)
-                } },
-                modifier = Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f),
-                update = { r -> track.addSink(r) },
-                onRelease = { r -> runCatching { track.removeSink(r) }; r.release() },
-            )
-        }
+        if (track != null) ShareVideo(track, Modifier.align(Alignment.Center).fillMaxSize())
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${ShareSession.peer}'s screen · ${ShareSession.state}", style = T.small.copy(color = C.text), modifier = Modifier.weight(1f)
+            Text("${ShareSession.peer}'s screen · ${ShareSession.state}" + (if (ShareSession.relayed) " · relayed" else ""), style = T.small.copy(color = C.text), modifier = Modifier.weight(1f)
                 .background(androidx.compose.ui.graphics.Color(0x99000000), R8).padding(horizontal = 10.dp, vertical = 6.dp))
             Spacer(Modifier.width(8.dp))
-            Btn("Close", primary = true) { ShareSession.stop(); back() }
+            if (ShareSession.id != null) { Btn("Minimize", onClick = minimize); Spacer(Modifier.width(6.dp)) }
+            Btn("Close", primary = true, onClick = close)
         }
     }
 }

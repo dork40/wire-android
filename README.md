@@ -18,7 +18,7 @@ frames), so phones and computers can talk to each other.
 
 On your phone, tap to download the APK and open it:
 
-**[wire-android-1.0.0.apk](https://github.com/dork40/wire-android/releases/download/v1.0.0/wire-android-1.0.0.apk)**
+**[wire-android-1.0.2.apk](https://github.com/dork40/wire-android/releases/download/v1.0.2/wire-android-1.0.2.apk)**
 
 (All versions are on the [releases page](https://github.com/dork40/wire-android/releases).) The first time, Android asks you to allow installs from your browser or file manager.
 Android 10 or newer is required.

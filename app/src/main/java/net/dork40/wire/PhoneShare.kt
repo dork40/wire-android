@@ -7,6 +7,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
+import android.hardware.display.VirtualDisplay
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
 import android.os.Build
@@ -44,6 +49,7 @@ object PhoneShare {
     private var source: VideoSource? = null
     private var track: VideoTrack? = null
     private var helper: SurfaceTextureHelper? = null
+    private var turned: ComponentCallbacks? = null
 
     /** Called by ShareService once it is in the foreground with the projection grant. */
     fun begin(ctx: Context, to: String, grant: Intent) {
@@ -53,23 +59,26 @@ object PhoneShare {
         Thread {
             try {
                 val dm = ctx.resources.displayMetrics
-                val plan = ShareQuality.plan(Wire.store.shareQuality, dm.widthPixels, dm.heightPixels)
+                val plan = ShareQuality.plan(Wire.store.shareQuality, dm.widthPixels, dm.heightPixels, onCellular(ctx))
                 val w = plan.width; val h = plan.height; val fps = plan.fps
                 Rtc.init(ctx)
                 val cap = ScreenCapturerAndroid(grant, object : MediaProjection.Callback() {
                     override fun onStop() { stop() }
                 })
-                val src = Rtc.factory.createVideoSource(true)
+                // libwebrtc never lowers the resolution of "screencast" sources, it only drops frames (2-3 fps on
+                // mobile data), so auto sends ordinary video that may scale down; manual keeps every pixel.
+                val src = Rtc.factory.createVideoSource(!plan.auto)
                 val th = SurfaceTextureHelper.create("wire-screen", Rtc.egl.eglBaseContext)
                 cap.initialize(th, ctx.applicationContext, src.capturerObserver)
                 cap.startCapture(w, h, fps)
                 val vt = Rtc.factory.createVideoTrack("screen", src)
                 capturer = cap; source = src; helper = th; track = vt
+                followRotation(ctx.applicationContext, cap, th, w, h)
                 val obs = object : PcObserver() {
                     override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
                         when (s) {
                             PeerConnection.PeerConnectionState.CONNECTED -> Wire.ui { if (id == shareId) state = "Live · $to is watching" }
-                            PeerConnection.PeerConnectionState.FAILED -> Wire.ui { if (id == shareId) { state = "Connection failed" }; stop() }
+                            PeerConnection.PeerConnectionState.FAILED -> stop(say = "Connection failed")
                             else -> {}
                         }
                     }
@@ -82,18 +91,64 @@ object PhoneShare {
                 runCatching {
                     val p = tr.sender.parameters
                     p.degradationPreference = if (plan.auto) RtpParameters.DegradationPreference.BALANCED else RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+                    // Capture follows the display (up to 120 Hz); more than 60 only costs battery.
+                    p.encodings.forEach { it.maxBitrateBps = plan.maxBitrate ?: ShareQuality.WIFI_MAX_BPS; it.maxFramerate = if (onCellular(ctx)) plan.fps else 60 }
                     tr.sender.parameters = p
                 }
+                // WebRTC starts at 300 kbps and a mostly still screen never sends enough to raise that, which left the
+                // picture at 318x720 on good Wi-Fi: begin higher, it still backs off when the line is slower.
+                conn.setBitrate(null, plan.startBitrate, plan.maxBitrate ?: ShareQuality.WIFI_MAX_BPS)
                 val sdp = Sdp.localComplete(conn, obs, offer = true)
                 val offer = JSONObject().put("id", shareId).put("sdp", sdp).put("type", "offer")
                     .put("resolution", org.json.JSONArray().put(w).put(h)).put("fps", fps).put("codec", "auto").put("quality", plan.name)
                 Wire.sendShareControl(to, JSONObject().put("kind", "webrtc_offer").put("id", shareId).put("offer", offer))
+                logStats(conn, shareId)
             } catch (e: Exception) {
                 Log.w("wire.share", "phone share failed: $e")
-                Wire.ui { state = "Could not share: ${e.message}" }
-                stop(notify = false)
+                stop(notify = false, say = "Could not share: ${e.message}")
             }
         }.start()
+    }
+
+    /** One line now and then in logcat: what is really sent and what holds it back. */
+    private fun logStats(conn: PeerConnection, shareId: String) {
+        while (id == shareId && pc === conn) {
+            Thread.sleep(5000)
+            if (pc !== conn) return
+            runCatching { conn.getStats { r ->
+                val out = r.statsMap.values.firstOrNull { it.type == "outbound-rtp" }?.members ?: return@getStats
+                val pair = r.statsMap.values.firstOrNull { it.type == "candidate-pair" && it.members["nominated"] == true }?.members
+                Log.i("wire.share", "sending ${out["frameWidth"]}x${out["frameHeight"]} ${out["framesPerSecond"]} fps, target ${out["targetBitrate"]}, " +
+                    "line ${pair?.get("availableOutgoingBitrate")}, held back by ${out["qualityLimitationReason"]}, encoder ${out["encoderImplementation"]}")
+            } }
+        }
+    }
+
+    private fun onCellular(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    }
+
+    /** Turn the capture with the phone. ScreenCapturerAndroid.changeCaptureFormat makes a second virtual display,
+     *  which Android 14+ refuses, so resize the one it has. */
+    private fun followRotation(ctx: Context, cap: ScreenCapturerAndroid, th: SurfaceTextureHelper, w: Int, h: Int) {
+        fun wide() = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val short = minOf(w, h); val long = maxOf(w, h)
+        var last = w > h
+        val cb = object : ComponentCallbacks {
+            override fun onConfigurationChanged(c: Configuration) {
+                val now = wide(); if (now == last) return
+                last = now
+                val nw = if (now) long else short; val nh = if (now) short else long
+                th.handler.post { runCatching {
+                    val f = ScreenCapturerAndroid::class.java.getDeclaredField("virtualDisplay").apply { isAccessible = true }
+                    val vd = f.get(cap) as? VirtualDisplay ?: return@runCatching
+                    th.setTextureSize(nw, nh); vd.resize(nw, nh, 400)
+                }.onFailure { Log.w("wire.share", "rotate: $it") } }
+            }
+            @Deprecated("Deprecated in Java") override fun onLowMemory() {}
+        }
+        turned = cb; ctx.registerComponentCallbacks(cb)
     }
 
     fun answered(shareId: String, answer: JSONObject) {
@@ -103,7 +158,7 @@ object PhoneShare {
             try {
                 Sdp.setRemote(conn, SessionDescription(SessionDescription.Type.ANSWER, answer.getString("sdp")))
                 Wire.ui { if (id == shareId) state = "Connecting to $peer" }
-            } catch (e: Exception) { Wire.ui { state = "Share failed: ${e.message}" }; stop() }
+            } catch (e: Exception) { stop(say = "Share failed: ${e.message}") }
         }.start()
     }
 
@@ -111,20 +166,21 @@ object PhoneShare {
     fun remoteEnded(shareId: String, declined: Boolean) {
         if (shareId != id) return
         val who = peer
-        stop(notify = false)
-        Wire.ui { state = if (declined) "$who declined" else "$who stopped watching" }
+        stop(notify = false, say = if (declined) "$who declined" else "$who stopped watching")
     }
 
-    fun stop(notify: Boolean = true) {
+    /** [say] stays in the chat until dismissed; nothing to say when you ended it yourself. */
+    fun stop(notify: Boolean = true, say: String = "") {
         val current = id
         val to = peer
-        Wire.ui { id = null }
+        if (current != null) Wire.ui { id = null; state = say }
         stopLocal()
         if (notify && current != null) Wire.pool.execute { runCatching { Wire.sendShareControl(to, JSONObject().put("kind", "webrtc_stop").put("id", current)) } }
         runCatching { Wire.ctx.stopService(Intent(Wire.ctx, ShareService::class.java)) }
     }
 
     private fun stopLocal() {
+        turned?.let { runCatching { Wire.ctx.unregisterComponentCallbacks(it) } }; turned = null
         val c = pc; val cap = capturer; val src = source; val t = track; val th = helper
         pc = null; capturer = null; source = null; track = null; helper = null
         Thread {
