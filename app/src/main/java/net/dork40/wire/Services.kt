@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import net.dork40.wire.net.PcObserver
 import net.dork40.wire.net.Rtc
 import net.dork40.wire.net.Sdp
+import net.dork40.wire.proto.FrameGaps
 import org.json.JSONObject
 import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
@@ -38,12 +40,16 @@ object ShareSession {
         if (!Wire.answerShare(shareId, true)) return
         stopLocal()
         id = shareId; peer = from; state = "Connecting"; relayed = false
+        val gaps = FrameGaps()
         Thread {
             try {
                 val obs = object : PcObserver() {
                     override fun onTrack(transceiver: RtpTransceiver?) {
                         val t = transceiver?.receiver?.track()
-                        if (t is VideoTrack && t.kind() == MediaStreamTrack.VIDEO_TRACK_KIND) Wire.ui { track = t; state = "Live" }
+                        if (t is VideoTrack && t.kind() == MediaStreamTrack.VIDEO_TRACK_KIND) {
+                            t.addSink { gaps.frame(SystemClock.elapsedRealtime()) }
+                            Wire.ui { track = t; state = "Live" }
+                        }
                     }
                     override fun onConnectionChange(state: PeerConnection.PeerConnectionState?) {
                         if (state == PeerConnection.PeerConnectionState.FAILED || state == PeerConnection.PeerConnectionState.CLOSED)
@@ -57,11 +63,30 @@ object ShareSession {
                 val answer = Sdp.localComplete(conn, obs, offer = false)
                 Wire.sendShareControl(from, JSONObject().put("kind", "webrtc_answer").put("id", shareId)
                     .put("answer", JSONObject().put("sdp", answer).put("type", "answer")))
+                logStats(conn, gaps)
             } catch (e: Exception) {
                 Log.w("wire.share", "share failed: $e")
                 Wire.ui { state = "Could not open the share: ${e.message}" }
             }
         }.start()
+    }
+
+    /** One line now and then in logcat: what really arrives, which decoder shows it and what holds it up. */
+    private fun logStats(conn: PeerConnection, gaps: FrameGaps) {
+        while (pc === conn) {
+            Thread.sleep(5000)
+            if (pc !== conn) return
+            val (fps, longest) = gaps.take(SystemClock.elapsedRealtime())
+            runCatching { conn.getStats { r ->
+                val s = r.statsMap.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" }?.members ?: return@getStats
+                val pair = r.statsMap.values.firstOrNull { it.type == "candidate-pair" && it.members["nominated"] == true }?.members
+                val local = r.statsMap[pair?.get("localCandidateId")]?.members
+                val held = (s["jitterBufferDelay"] as? Double ?: 0.0) * 1000 / maxOf(1L, (s["jitterBufferEmittedCount"] as? java.math.BigInteger)?.toLong() ?: 1L)
+                Log.i("wire.share", "watching %sx%s %.1f fps, longest gap %d ms (arrived %s, decoded %s, dropped %s, jitter %s s), %s bytes, lost %s, repeats asked %s, keyframes asked %s, got %s, buffer %.0f ms, round trip %s s, over %s, decoder %s".format(
+                    s["frameWidth"], s["frameHeight"], fps, longest, s["framesReceived"], s["framesDecoded"], s["framesDropped"], s["jitter"], s["bytesReceived"], s["packetsLost"], s["nackCount"], s["pliCount"], s["keyFramesDecoded"], held,
+                    pair?.get("currentRoundTripTime"), local?.get("networkType"), s["decoderImplementation"]))
+            } }
+        }
     }
 
     private fun stopLocal() {
