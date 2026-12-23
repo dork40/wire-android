@@ -37,13 +37,15 @@ data class CallView(
 ) {
     data class Person(val name: String, val phase: Phase, val interrupted: Boolean, val speaking: Boolean)
     val active get() = people.isNotEmpty()
+    /** Somebody can hear us right now. */
+    val talking get() = people.any { it.phase == Phase.TALKING && !it.interrupted }
 
     /** One plain line: what is going on. [now] is SystemClock.elapsedRealtime(). */
     fun state(now: Long): String = when {
         !active -> ended ?: ""
         held -> "On hold: phone call"
-        startedAt != null && people.none { it.phase == Phase.TALKING && !it.interrupted } -> "Reconnecting…"
-        startedAt != null -> callTime((now - startedAt) / 1000) + if (muted || deafened) " · muted" else ""
+        startedAt != null && talking -> callTime((now - startedAt) / 1000) + if (muted || deafened) " · muted" else ""
+        people.any { it.phase == Phase.RECONNECTING || it.phase == Phase.TALKING } -> "Reconnecting…"
         people.any { it.phase == Phase.CALLING } -> "Ringing…"
         else -> "Connecting…"
     }
@@ -81,7 +83,9 @@ object Calls : CallBook.Out {
 
     // ---------------------------------------------------------------- what the user does
     /** The microphone permission is there and the app is on screen. */
-    fun start(chat: Chat) {
+    fun start(chat: Chat) { if (chat.group) Wire.refreshGroups { begin(chat) } else begin(chat) }
+
+    private fun begin(chat: Chat) {
         val people: List<String>
         if (chat.group) {
             val g = Wire.groups[chat.key.substringAfter(':')] ?: return

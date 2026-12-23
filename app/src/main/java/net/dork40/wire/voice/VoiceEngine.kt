@@ -32,14 +32,23 @@ class SpeechDetector {
     }
 }
 
-/** Nothing but zeros for 3 s: no real microphone is that quiet. Android or another app has switched it off, or it hangs. */
+/**
+ * Notices a microphone that has been switched off or hangs: it gives nothing but zeros for 3 s, and no quiet room does that.
+ * Some phones' noise suppression does, but there the sound also comes back by itself.
+ */
 class MicWatch {
     @Volatile private var zeros = 0
+    @Volatile private var gates = false
     private var worked = false
-    val dead get() = zeros >= 150
-    fun hear(sound: ShortArray) { if (sound.all { it.toInt() == 0 }) zeros++ else { zeros = 0; worked = true } }
+    private var again = false
+    val dead get() = !gates && zeros >= 150
+    fun hear(sound: ShortArray) {
+        if (sound.all { it.toInt() == 0 }) { zeros++; return }
+        if (worked && !again && zeros >= 25) gates = true
+        zeros = 0; worked = true; again = false
+    }
     /** It gave sound before and has stopped: worth one attempt to open it again. */
-    fun reopen(): Boolean = dead && worked.also { worked = false }
+    fun reopen(): Boolean = (dead && worked).also { if (it) { worked = false; again = true } }
 }
 
 object Mixer {

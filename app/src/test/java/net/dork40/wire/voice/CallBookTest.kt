@@ -117,7 +117,7 @@ class CallBookTest {
         p.book.signal("anna", Signal.Accept()); p.said.clear()
         p.book.signal("bob", Signal.Accept())
         val roster = Signal.Roster(listOf("anna", "bob", "dora"))
-        assertEquals(setOf("anna" to roster, "bob" to roster), p.said.toSet())
+        assertEquals("the one who has just come first", listOf("bob" to roster, "anna" to roster), p.said.filter { it.second == roster })
         p.book.signal("anna", Signal.End)
         assertTrue(p.book.active); assertEquals(setOf("bob"), p.sound.keys)
         p.book.signal("bob", Signal.End)

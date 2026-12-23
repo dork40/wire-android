@@ -108,6 +108,13 @@ class VoiceEngineTest {
         assertTrue(m.dead)
     }
 
+    @Test fun aPhoneThatSilencesQuietRoomsIsNoDeadMicrophone() {
+        val m = MicWatch(); val quiet = ShortArray(FRAME); val voice = ShortArray(FRAME) { 1 }
+        m.hear(voice); repeat(40) { m.hear(quiet) }; m.hear(voice) // its noise suppression gives zeros between words
+        repeat(500) { m.hear(quiet) }
+        assertTrue(!m.dead); assertTrue(!m.reopen())
+    }
+
     @Test fun silenceIsNotSent() {
         var sent = 0
         val e = VoiceEngine({ _, _ -> sent++ }); e.add("bob", true)

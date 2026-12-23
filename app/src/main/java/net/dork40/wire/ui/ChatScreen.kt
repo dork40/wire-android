@@ -80,6 +80,7 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat)
     DisposableEffect(chat.key) {
         Wire.loadMessages(chat); Wire.visibleChat = chat.key; chat.unread = 0; Notify.clear(chat)
         if (!chat.group && chat.link == LinkState.NONE) Wire.openDirect(peer)
+        if (chat.group) Wire.refreshGroups()
         onDispose { Wire.visibleChat = null }
     }
     LaunchedEffect(chat.key) { while (true) { delay(1000); now = System.currentTimeMillis() } }

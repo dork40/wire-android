@@ -149,7 +149,8 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
         if (startedAt == null) startedAt = now()
         out.join(name, opus)
         val in_ = legs.filterValues { it.phase == Phase.TALKING }.keys
-        if (in_.size > 1) { val all = Signal.Roster((in_ + me().lowercase()).sorted()); in_.forEach { out.signal(it, all) } }
+        // The new one first: the others call them as soon as they read this, and by then they should know who that is.
+        if (in_.size > 1) { val all = Signal.Roster((in_ + me().lowercase()).sorted()); (listOf(name) + (in_ - name)).forEach { out.signal(it, all) } }
     }
 
     private fun drop(name: String, why: String, quiet: Boolean = false) {

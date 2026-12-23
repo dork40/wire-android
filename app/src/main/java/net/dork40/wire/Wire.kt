@@ -300,7 +300,8 @@ object Wire {
             "p2p_signal" -> p.optString("from").takeIf { it.isNotEmpty() }?.let { p2p?.handleSignal(it, p) }
             "group_list" -> {
                 val list = p.optJSONArray("groups") ?: JSONArray()
-                ui { for (i in 0 until list.length()) { val g = list.getJSONObject(i); groups[g.getString("name").lowercase()] = g; chatFor("group:" + g.getString("name")) } }
+                ui { for (i in 0 until list.length()) { val g = list.getJSONObject(i); groups[g.getString("name").lowercase()] = g; chatFor("group:" + g.getString("name")) }
+                    val waiting = groupsWanted.toList(); groupsWanted.clear(); waiting.forEach { it() } }
             }
             "group_left", "group_kicked" -> ui {
                 val g = p.optString("group").lowercase(); groups.remove(g)
@@ -338,6 +339,15 @@ object Wire {
     }
 
     // ===================================================================== P2P links
+    private val groupsWanted = ArrayList<() -> Unit>()
+
+    /** The server does not say when members come online, so ask who is there now. [then] runs in any case. Main thread. */
+    fun refreshGroups(then: () -> Unit = {}) {
+        groupsWanted.add(then)
+        val late = { if (groupsWanted.remove(then)) then() }
+        if (!online || runCatching { send(JSONObject().put("type", "group_list")) }.isFailure) late() else main.postDelayed({ late() }, 2_000)
+    }
+
     private fun groupMember(name: String): JSONObject? {
         for (g in groups.values) { val m = g.optJSONArray("members") ?: continue
             for (i in 0 until m.length()) { val o = m.getJSONObject(i); if (o.optString("name").equals(name, true)) return o } }

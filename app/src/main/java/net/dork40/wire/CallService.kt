@@ -59,7 +59,7 @@ class CallService : Service() {
 
         private fun words(v: CallView) = when {
             v.held -> "On hold: phone call"
-            v.startedAt == null || v.state(v.startedAt) == "Reconnecting…" -> v.state(SystemClock.elapsedRealtime()).ifEmpty { "Connecting…" }
+            v.startedAt == null || !v.talking -> v.state(SystemClock.elapsedRealtime()).ifEmpty { "Connecting…" }
             v.muted || v.deafened -> "Voice call, muted"
             else -> "Voice call"
         }
