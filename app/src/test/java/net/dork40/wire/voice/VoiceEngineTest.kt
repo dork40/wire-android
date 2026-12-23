@@ -91,6 +91,13 @@ class VoiceEngineTest {
         assertEquals(32000, VoiceEngine.bitrate(0.0, 0.0, 500.0))
     }
 
+    @Test fun aMicrophoneWithoutAnySoundIsNoticed() {
+        val e = VoiceEngine({ _, _ -> }); e.add("bob", true)
+        repeat(149) { e.hear(ShortArray(FRAME)) }; assertTrue(!e.dead)
+        e.hear(ShortArray(FRAME)); assertTrue("3 s of nothing but zeros", e.dead)
+        e.hear(ShortArray(FRAME) { 1 }); assertTrue("a quiet room still has some noise", !e.dead)
+    }
+
     @Test fun silenceIsNotSent() {
         var sent = 0
         val e = VoiceEngine({ _, _ -> sent++ }); e.add("bob", true)

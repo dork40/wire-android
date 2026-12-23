@@ -72,7 +72,7 @@ fun CallBar(open: () -> Unit, answer: (String) -> Unit) {
     val v = Calls.view
     for (key in v.incoming) IncomingRow(key, v.active, answer)
     if (!v.active && v.ended == null) return
-    val state = v.state(callClock(v))
+    val state = v.state(callClock(v)) + if (v.silenced) " · no microphone" else ""
     FlowRow(Modifier.fillMaxWidth().background(C.surface).then(if (v.active) Modifier.clickable(onClickLabel = "Open the call", onClick = open) else Modifier)
         .padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
@@ -126,7 +126,7 @@ fun CallScreen(back: () -> Unit, answer: (String) -> Unit) {
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     if (v.active) Text(title(v), style = T.title)
                     Text(state, style = T.body.copy(color = C.muted), modifier = if (v.startedAt == null || !v.active) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
-                    if (v.silenced) Text("Another app is using the microphone, so nobody hears you.", style = T.small.copy(color = C.red), modifier = Modifier.padding(top = 6.dp))
+                    if (v.silenced) Text("Your microphone gives no sound, so nobody hears you. Another app may be using it, or it is switched off in Android's quick settings.", style = T.small.copy(color = C.red), modifier = Modifier.padding(top = 6.dp))
                 }
                 if (v.people.size > 1 || v.group != null) {
                     SectionLabel("In this call")

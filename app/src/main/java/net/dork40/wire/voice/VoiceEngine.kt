@@ -85,6 +85,10 @@ class VoiceEngine(private val send: (String, ByteArray) -> Unit) {
     @Volatile var sentPackets = 0L; private set
     @Volatile var microphoneDb = -90.0; private set
 
+    @Volatile private var zeros = 0
+    /** Nothing but zeros for 3 s. No real microphone is that quiet: Android or another app has switched it off. */
+    val dead get() = zeros >= 150
+
     fun add(name: String, opus: Boolean) = synchronized(voices) { voices.put(name, Voice(opus))?.let { Opus.freeDecoder(it.decoder) }; Unit }
     fun remove(name: String) = synchronized(voices) { voices.remove(name)?.let { Opus.freeDecoder(it.decoder) }; Unit }
 
@@ -145,6 +149,7 @@ class VoiceEngine(private val send: (String, ByteArray) -> Unit) {
         if (encoder == 0L) return
         time++
         microphoneDb = SpeechDetector.levelDb(sound)
+        zeros = if (sound.all { it.toInt() == 0 }) zeros + 1 else 0
         val speech = detector.speech(sound)
         val on = speech && !muted && !deafened
         speaking = on

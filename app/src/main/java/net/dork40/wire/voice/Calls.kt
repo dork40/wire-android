@@ -97,6 +97,7 @@ object Calls : CallBook.Out {
         if (!Wire.online && people.none { Wire.linked(it) }) { Wire.notice = "You're offline."; return }
         if (phoneBusy()) { Wire.notice = "You are on the phone."; return }
         if (!service()) return
+        Wire.notice = null
         book.call(people.map(::key)); changed()
     }
 
@@ -174,7 +175,7 @@ object Calls : CallBook.Out {
         view = CallView(
             book.legs.map { (n, l) -> CallView.Person(shown(n), l.phase, Wire.chats[Wire.dmKey(n)]?.interrupted == true, n in speaking) },
             book.offers.keys.toList(), book.startedAt, book.ended?.takeIf { fresh }?.let { e -> names.entries.firstOrNull { e.contains(it.key) }?.let { e.replace(it.key, it.value) } ?: e },
-            group?.let { Wire.chats[it]?.title }, muted, deafened, held, cardOpen && card?.silenced == true, output, there())
+            group?.let { Wire.chats[it]?.title }, muted, deafened, held, cardOpen && !muted && !deafened && (card?.silenced == true || engine?.dead == true), output, there())
     }
 
     private val ticker = object : Runnable { override fun run() {
