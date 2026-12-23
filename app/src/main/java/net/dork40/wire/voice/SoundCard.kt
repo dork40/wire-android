@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
@@ -23,6 +24,7 @@ class SoundCard(private val engine: VoiceEngine, private val failed: () -> Unit)
     @Volatile private var on = false
     @Volatile private var record: AudioRecord? = null
     @Volatile private var track: AudioTrack? = null
+    @Volatile private var written = 0L
     private val threads = ArrayList<Thread>()
     /** Android gives us silence, because another app has the microphone or ours may not use it now. */
     val silenced get() = runCatching { record?.activeRecordingConfiguration?.isClientSilenced == true }.getOrDefault(false)
@@ -66,6 +68,7 @@ class SoundCard(private val engine: VoiceEngine, private val failed: () -> Unit)
                         have += n
                     }
                     if (have == FRAME) { engine.hear(sound); tries = 0 }
+                    check(!engine.watch.reopen() || silenced) { "the microphone gives only zeros" }
                 }
             } catch (e: Exception) {
                 if (on) Log.w(TAG, "microphone: $e")
@@ -108,8 +111,10 @@ class SoundCard(private val engine: VoiceEngine, private val failed: () -> Unit)
                 track = t
                 check(t.state == AudioTrack.STATE_INITIALIZED) { "the speaker does not open" }
                 // Two pieces of 20 ms are enough where the phone keeps up; each gap makes it a little more.
-                t.setBufferSizeInFrames(FRAME * 2)
+                var want = FRAME * 2
+                t.setBufferSizeInFrames(want)
                 var gaps = 0
+                written = 0
                 t.play()
                 while (on) {
                     engine.play(sound)
@@ -117,10 +122,12 @@ class SoundCard(private val engine: VoiceEngine, private val failed: () -> Unit)
                     while (on && done < FRAME) {
                         val n = t.write(sound, done, FRAME - done)
                         check(n >= 0) { "writing to the speaker failed ($n)" }
-                        done += n
+                        done += n; written += n
                     }
                     val now = t.underrunCount
-                    if (now > gaps) { gaps = now; if (t.bufferSizeInFrames < t.bufferCapacityInFrames) t.setBufferSizeInFrames(t.bufferSizeInFrames + FRAME / 2) }
+                    if (now > gaps) { gaps = now; want = minOf(want + FRAME / 2, t.bufferCapacityInFrames); t.setBufferSizeInFrames(want) }
+                    // When Android's sound server restarts, it brings the speaker back with its longest buffer.
+                    else if (t.bufferSizeInFrames > want + FRAME) { gaps = now; t.setBufferSizeInFrames(want) }
                 }
             } catch (e: Exception) {
                 if (on) Log.w(TAG, "speaker: $e")
@@ -131,5 +138,11 @@ class SoundCard(private val engine: VoiceEngine, private val failed: () -> Unit)
         }
     }
 
-    fun describe() = "speaker buffer ${runCatching { track?.bufferSizeInFrames }.getOrNull()} frames, gaps ${runCatching { track?.underrunCount }.getOrNull()}"
+    /** How long a sound still takes from us to the speaker. */
+    private fun ahead(): Long? = runCatching {
+        val t = track ?: return null; val at = AudioTimestamp()
+        if (!t.getTimestamp(at)) null else (written - at.framePosition) * 1000 / RATE - (System.nanoTime() - at.nanoTime) / 1_000_000
+    }.getOrNull()
+
+    fun describe() = "${ahead()} ms to the speaker, " + "speaker buffer ${runCatching { track?.bufferSizeInFrames }.getOrNull()} frames, gaps ${runCatching { track?.underrunCount }.getOrNull()}"
 }

@@ -92,10 +92,20 @@ class VoiceEngineTest {
     }
 
     @Test fun aMicrophoneWithoutAnySoundIsNoticed() {
-        val e = VoiceEngine({ _, _ -> }); e.add("bob", true)
-        repeat(149) { e.hear(ShortArray(FRAME)) }; assertTrue(!e.dead)
-        e.hear(ShortArray(FRAME)); assertTrue("3 s of nothing but zeros", e.dead)
-        e.hear(ShortArray(FRAME) { 1 }); assertTrue("a quiet room still has some noise", !e.dead)
+        val m = MicWatch()
+        repeat(149) { m.hear(ShortArray(FRAME)) }; assertTrue(!m.dead)
+        m.hear(ShortArray(FRAME)); assertTrue("3 s of nothing but zeros", m.dead)
+        m.hear(ShortArray(FRAME) { 1 }); assertTrue("a quiet room still has some noise", !m.dead)
+    }
+
+    @Test fun aMicrophoneThatStopsIsOpenedAgainOnce() {
+        val m = MicWatch()
+        repeat(200) { m.hear(ShortArray(FRAME)) }
+        assertTrue("it never gave sound: switched off by the user, opening it again would only bring up Android's question", !m.reopen())
+        m.hear(ShortArray(FRAME) { 1 }); assertTrue(!m.reopen())
+        repeat(150) { m.hear(ShortArray(FRAME)) }; assertTrue(m.reopen())
+        repeat(500) { m.hear(ShortArray(FRAME)); assertTrue("once is enough", !m.reopen()) }
+        assertTrue(m.dead)
     }
 
     @Test fun silenceIsNotSent() {
