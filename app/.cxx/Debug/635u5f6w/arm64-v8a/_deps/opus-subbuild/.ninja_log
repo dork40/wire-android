@@ -1,0 +1,21 @@
+# ninja log v5
+0	19	1797988892169526321	opus-populate-prefix/src/opus-populate-stamp/opus-populate-mkdir	cf5fffd0db61af44
+0	19	1797988892169526321	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-mkdir	cf5fffd0db61af44
+20	738	1797988892888547549	opus-populate-prefix/src/opus-populate-stamp/opus-populate-download	3dc39f4b2e4852ee
+20	738	1797988892888547549	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-download	3dc39f4b2e4852ee
+738	745	1797988892894547726	opus-populate-prefix/src/opus-populate-stamp/opus-populate-update	2beec396da10c909
+738	745	1797988892894547726	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-update	2beec396da10c909
+745	751	1797988892900547903	opus-populate-prefix/src/opus-populate-stamp/opus-populate-patch	45668960307cff97
+745	751	1797988892900547903	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-patch	45668960307cff97
+751	757	1797988892907548110	opus-populate-prefix/src/opus-populate-stamp/opus-populate-configure	c1f3520a549acf65
+751	757	1797988892907548110	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-configure	c1f3520a549acf65
+757	764	1797988892913548287	opus-populate-prefix/src/opus-populate-stamp/opus-populate-build	d79bf02f01cdbed2
+757	764	1797988892913548287	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-build	d79bf02f01cdbed2
+764	770	1797988892920548493	opus-populate-prefix/src/opus-populate-stamp/opus-populate-install	106faa83b91f99b2
+764	770	1797988892920548493	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-install	106faa83b91f99b2
+770	776	1797988892925548641	opus-populate-prefix/src/opus-populate-stamp/opus-populate-test	fafc81f03717cc8a
+770	776	1797988892925548641	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-test	fafc81f03717cc8a
+776	784	1797988892933548877	CMakeFiles/opus-populate-complete	d959ca56c09538ab
+776	784	1797988892933548877	opus-populate-prefix/src/opus-populate-stamp/opus-populate-done	d959ca56c09538ab
+776	784	1797988892933548877	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/CMakeFiles/opus-populate-complete	d959ca56c09538ab
+776	784	1797988892933548877	/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/arm64-v8a/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-done	d959ca56c09538ab

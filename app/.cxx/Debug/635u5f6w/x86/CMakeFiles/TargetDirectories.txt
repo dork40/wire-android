@@ -1,0 +1,14 @@
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/CMakeFiles/wireopus.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/CMakeFiles/edit_cache.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/CMakeFiles/rebuild_cache.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/CMakeFiles/list_install_components.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/CMakeFiles/install.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/CMakeFiles/install/local.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/CMakeFiles/install/strip.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-build/CMakeFiles/opus.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-build/CMakeFiles/edit_cache.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-build/CMakeFiles/rebuild_cache.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-build/CMakeFiles/list_install_components.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-build/CMakeFiles/install.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-build/CMakeFiles/install/local.dir
+/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-build/CMakeFiles/install/strip.dir

@@ -33,6 +33,11 @@ private const val TAG = "wire.p2p"
 const val PIECE_BYTES = 16 * 1024
 const val HIGH_WATER = 1024L * 1024
 const val CONNECT_TIMEOUT_S = 30L
+/** Second channel for voice: unordered, nothing is sent again (VOICE_LABEL in wire_p2p.py). */
+const val VOICE_LABEL = "wire-voice"
+private const val MAX_DATAGRAM = 8 * 1024
+/** About a third of a second of sound. More would only arrive too late. */
+private const val VOICE_HIGH_WATER = 8L * 1024
 private val SESSION_ID = Regex("[0-9a-f]{32}")
 
 /** Shared libwebrtc factory. */
@@ -129,7 +134,7 @@ object Sdp {
 }
 
 /** A reliable ordered data channel presented as a blocking byte stream (DataChannelSocket in wire_p2p.py). */
-class DataChannelStream(val pc: PeerConnection, val channel: DataChannel, val obs: PcObserver) : ByteStream {
+class DataChannelStream(val pc: PeerConnection, val channel: DataChannel, val obs: PcObserver, val offerer: Boolean = false) : ByteStream {
     private val lock = Object()
     private val buffer = java.io.ByteArrayOutputStream()
     private var pending = ByteArray(0)
@@ -183,6 +188,39 @@ class DataChannelStream(val pc: PeerConnection, val channel: DataChannel, val ob
         }
     }
 
+    @Volatile private var voice: DataChannel? = null
+    @Volatile var onDatagram: ((ByteArray) -> Unit)? = null
+
+    /** Whoever offered the connection opens the voice channel, after the handshake: older clients take the first channel they see. */
+    fun openVoice() {
+        if (voice != null || closed) return
+        bindVoice(pc.createDataChannel(VOICE_LABEL, DataChannel.Init().apply { ordered = false; maxRetransmits = 0 }) ?: return)
+    }
+
+    fun bindVoice(channel: DataChannel) {
+        channel.registerObserver(object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previous: Long) {}
+            override fun onStateChange() {}
+            override fun onMessage(b: DataChannel.Buffer) {
+                if (b.data.remaining() > MAX_DATAGRAM) return
+                val bytes = ByteArray(b.data.remaining()); b.data.get(bytes)
+                onDatagram?.invoke(bytes)
+            }
+        })
+        voice = channel
+    }
+
+    /** False: there is no voice channel, use the reliable one. A full channel drops the packet. */
+    fun sendDatagram(data: ByteArray): Boolean {
+        val c = voice ?: return false
+        if (closed) return true
+        return try {
+            if (c.state() != DataChannel.State.OPEN) return false
+            if (c.bufferedAmount() <= VOICE_HIGH_WATER) c.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+            true
+        } catch (_: IllegalStateException) { true } // disposed meanwhile
+    }
+
     private val sendLock = Object()
     override fun write(data: ByteArray) {
         synchronized(sendLock) {
@@ -233,7 +271,7 @@ class P2PConnector(
         val pc = Rtc.factory.createPeerConnection(Rtc.config(), obs) ?: throw IOException("WebRTC unavailable")
         try {
             val channel = pc.createDataChannel("wire", DataChannel.Init().apply { ordered = true })
-            val stream = DataChannelStream(pc, channel, obs)
+            val stream = DataChannelStream(pc, channel, obs, offerer = true)
             obs.stream = stream
             val future = CompletableFuture<String>()
             answers[session] = key to future
@@ -274,6 +312,7 @@ class P2PConnector(
         val obs = object : PcObserver() {
             override fun onDataChannel(channel: DataChannel?) {
                 channel ?: return
+                this.stream?.let { if (channel.label() == VOICE_LABEL) it.bindVoice(channel); return }
                 // Bind the receive buffer immediately: the caller's hello can arrive right behind "open".
                 val stream = DataChannelStream(pc, channel, this)
                 this.stream = stream

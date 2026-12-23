@@ -56,6 +56,8 @@ class Session(val peerName: String, val peerPub: ByteArray, val peerSignPub: Byt
     fun control(frame: JSONObject) = seal("control", AAD_CONTROL, frame.toString().toByteArray())
     fun image(frame: JSONObject) = seal("image", AAD_IMAGE, frame.toString().toByteArray())
     fun voice(frame: JSONObject) = seal("voice", AAD_VOICE, frame.toString().toByteArray())
+    /** One 20 ms piece of a voice call. */
+    fun audio(sound: ByteArray) = seal("audio", AAD_AUDIO, sound)
     fun file(frame: JSONObject) = seal("file_relay", AAD_FILE, frame.toString().toByteArray())
 
     /** Body of a binary file frame: nonce + AES-GCM(header length u16 | header JSON | raw chunk). */
@@ -79,8 +81,11 @@ class Session(val peerName: String, val peerPub: ByteArray, val peerSignPub: Byt
         const val AAD_IMAGE = "wire-v1-image"
         const val AAD_FILE = "wire-v1-file-relay"
         const val AAD_VOICE = "wire-v1-voice"
+        const val AAD_AUDIO = "wire-v1-audio"
         const val AAD_FILE_BIN = "wire-v1-file-bin"
         const val CAP_FILE_BIN = "file-bin"
+        /** Voice on a channel of its own that never waits for lost packets. */
+        const val CAP_VOICE = "voice-dc"
     }
 }
 
@@ -96,7 +101,7 @@ class Handshake(private val me: Identity, private val clock: () -> Long = { Syst
         return JSONObject().apply {
             put("type", "hello"); put("name", me.name); put("public", b64(me.xPub)); put("sign_public", b64(me.edPub))
             put("ephemeral", b64(ephPub)); put("nonce", b64(nonce)); put("timestamp", ts); put("signature", b64(sig))
-            put("caps", JSONArray().put(Session.CAP_FILE_BIN))
+            put("caps", JSONArray().put(Session.CAP_VOICE).put(Session.CAP_FILE_BIN))
         }
     }
 

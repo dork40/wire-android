@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/CMakeFiles/opus-populate"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/CMakeFiles/opus-populate.rule"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/CMakeFiles/opus-populate-complete.rule"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-build.rule"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-configure.rule"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-download.rule"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-install.rule"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-mkdir.rule"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-patch.rule"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-test.rule"
+		},
+		{
+			"file" : "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"opus-populate"
+		],
+		"name" : "opus-populate"
+	}
+}

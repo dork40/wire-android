@@ -84,10 +84,19 @@ object ShareSession {
 object Notify {
     private const val CHANNEL = "messages"
     private const val SERVICE_CHANNEL = "online"
+    const val CALL_CHANNEL = "call"
+    private const val RING_CHANNEL = "ring"
+    private const val RING_ID = 4
+    private var ringing: String? = null
+    /** Only our own notification may answer a call: other apps can start the activity, but do not know this. */
+    val answerToken: String = net.dork40.wire.proto.WireCrypto.newId()
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CALL_CHANNEL, "Running call", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
+        // wire plays the phone's ringtone itself, so that it stops the moment somebody answers.
+        nm.createNotificationChannel(NotificationChannel(RING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
         nm.createNotificationChannel(NotificationChannel(SERVICE_CHANNEL, "Staying online", NotificationManager.IMPORTANCE_MIN))
     }
 
@@ -100,6 +109,35 @@ object Notify {
         val n = Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat).setContentTitle(if (chat.group) "${chat.title} · ${msg.from}" else chat.title)
             .setContentText(body.take(200)).setAutoCancel(true).setContentIntent(open).build()
         runCatching { ctx.getSystemService(NotificationManager::class.java).notify(chat.key.hashCode(), n) }
+    }
+
+    /** Somebody calls while wire is not on screen; null takes the notification away. */
+    fun incomingCall(ctx: Context, name: String?, adding: Boolean) {
+        if (name == ringing) return
+        ringing = name
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (name == null) { nm.cancel(RING_ID); return }
+        channels(ctx)
+        fun open(code: Int, more: Intent.() -> Unit) = PendingIntent.getActivity(ctx, code, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).apply(more),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val show = open(40) {}
+        val answer = open(41) { putExtra("answer", name).putExtra("token", answerToken) }
+        val decline = PendingIntent.getBroadcast(ctx, 42, Intent(ctx, CallReceiver::class.java).setAction("decline").putExtra("name", name),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val b = Notification.Builder(ctx, RING_CHANNEL).setSmallIcon(R.drawable.ic_stat).setContentTitle(name).setContentText(if (adding) "wants to join your call" else "Voice call")
+            .setOngoing(true).setCategory(Notification.CATEGORY_CALL).setContentIntent(show).setFullScreenIntent(show, true).setTimeoutAfter(90_000)
+        if (Build.VERSION.SDK_INT >= 31) b.setStyle(Notification.CallStyle.forIncomingCall(android.app.Person.Builder().setName(name).setImportant(true).build(), decline, answer))
+        else b.addAction(Notification.Action.Builder(null, "Decline", decline).build()).addAction(Notification.Action.Builder(null, "Answer", answer).build())
+        runCatching { nm.notify(RING_ID, b.build()) }.onFailure { Log.w("wire.voice", "call notification: $it") }
+    }
+
+    fun missedCall(ctx: Context, name: String) {
+        if (Wire.foreground || Wire.store.dnd) return
+        val key = Wire.dmKey(name)
+        val open = PendingIntent.getActivity(ctx, key.hashCode(), Intent(ctx, MainActivity::class.java).putExtra("chat", key)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        runCatching { ctx.getSystemService(NotificationManager::class.java).notify(key.hashCode(), Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(name).setContentText("Missed voice call").setAutoCancel(true).setContentIntent(open).build()) }
     }
 
     fun clear(chat: Chat) = runCatching { Wire.ctx.getSystemService(NotificationManager::class.java).cancel(chat.key.hashCode()) }

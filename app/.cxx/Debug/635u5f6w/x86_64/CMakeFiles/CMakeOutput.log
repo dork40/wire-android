@@ -1,0 +1,390 @@
+The target system is: Android - 1 - x86_64
+The host system is: Linux - 7.3.9-1-cachyos - x86_64
+Compiling the C compiler identification source file "CMakeCCompilerId.c" succeeded.
+Compiler: /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/clang 
+Build flags: -g;-DANDROID;-fdata-sections;-ffunction-sections;-funwind-tables;-fstack-protector-strong;-no-canonical-prefixes;-D_FORTIFY_SOURCE=2;-Wformat;-Werror=format-security;-O3
+Id flags: -c;--target=x86_64-none-linux-android29 
+
+The output was:
+0
+
+
+Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "CMakeCCompilerId.o"
+
+The C compiler identification is Clang, found in "/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/3.22.1-g37088a8/CompilerIdC/CMakeCCompilerId.o"
+
+Detecting C compiler ABI info compiled with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_1c8d8 && [1/2] Building C object CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o
+Android (12027248, +pgo, +bolt, +lto, +mlgo, based on r522817) clang version 18.0.1 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)
+Target: x86_64-none-linux-android29
+Thread model: posix
+InstalledDir: /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin
+Found CUDA installation: /opt/cuda, version 
+Found HIP installation: /opt/rocm, version 7.17.0
+ (in-process)
+ "/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" -cc1 -triple x86_64-none-linux-android29 -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=none -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -target-feature +sse4.2 -target-feature +popcnt -target-feature +cx16 -tune-cpu generic -debug-info-kind=constructor -dwarf-version=4 -debugger-tuning=gdb -fdebug-compilation-dir=/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp -v -ffunction-sections -fdata-sections -fcoverage-compilation-dir=/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp -resource-dir /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18 -dependency-file CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o.d -MT CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o -sys-header-deps -D ANDROID -D _FORTIFY_SOURCE=2 -isysroot /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -internal-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include -internal-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include -internal-externc-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android -internal-externc-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include -internal-externc-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -O3 -Wformat -ferror-limit 19 -stack-protector 2 -fgnuc-version=4.2.1 -vectorize-loops -vectorize-slp -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o -x c /home/dorki/Android/Sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompilerABI.c
+clang -cc1 version 18.0.1 based upon LLVM 18.0.1 default target x86_64-unknown-linux-gnu
+ignoring nonexistent directory "/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include"
+ignoring nonexistent directory "/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include"
+#include "..." search starts here:
+#include <...> search starts here:
+ /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include
+ /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android
+ /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include
+End of search list.
+[2/2] Linking C executable cmTC_1c8d8
+Android (12027248, +pgo, +bolt, +lto, +mlgo, based on r522817) clang version 18.0.1 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)
+Target: x86_64-none-linux-android29
+Thread model: posix
+InstalledDir: /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin
+Found CUDA installation: /opt/cuda, version 
+Found HIP installation: /opt/rocm, version 7.17.0
+ "/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/ld.lld" --sysroot=/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -z now -z relro --hash-style=gnu --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /system/bin/linker64 -o cmTC_1c8d8 /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtbegin_dynamic.o -L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64 -L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29 -L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android -L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib --build-id=sha1 --no-rosegment --no-undefined-version --fatal-warnings --no-undefined CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a -l:libunwind.a -ldl -lc /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a -l:libunwind.a -ldl /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtend_android.o
+
+
+
+Parsed C implicit include dir info from above output: rv=done
+  found start of include info
+  found start of implicit include info
+    add: [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include]
+    add: [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android]
+    add: [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  end of search list found
+  collapse include dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include] ==> [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include]
+  collapse include dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android] ==> [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android]
+  collapse include dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include] ==> [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  implicit include dirs: [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include;/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android;/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+
+
+Parsed C implicit link information from above output:
+  link line regex: [^( *|.*[/\])(ld\.lld|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\]+-)?ld|collect2)[^/\]*( |$)]
+  ignore line: [Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp]
+  ignore line: []
+  ignore line: [Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_1c8d8 && [1/2] Building C object CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o]
+  ignore line: [Android (12027248  +pgo  +bolt  +lto  +mlgo  based on r522817) clang version 18.0.1 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)]
+  ignore line: [Target: x86_64-none-linux-android29]
+  ignore line: [Thread model: posix]
+  ignore line: [InstalledDir: /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin]
+  ignore line: [Found CUDA installation: /opt/cuda  version ]
+  ignore line: [Found HIP installation: /opt/rocm  version 7.17.0]
+  ignore line: [ (in-process)]
+  ignore line: [ "/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" -cc1 -triple x86_64-none-linux-android29 -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=none -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -target-feature +sse4.2 -target-feature +popcnt -target-feature +cx16 -tune-cpu generic -debug-info-kind=constructor -dwarf-version=4 -debugger-tuning=gdb -fdebug-compilation-dir=/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp -v -ffunction-sections -fdata-sections -fcoverage-compilation-dir=/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp -resource-dir /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18 -dependency-file CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o.d -MT CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o -sys-header-deps -D ANDROID -D _FORTIFY_SOURCE=2 -isysroot /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -internal-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include -internal-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include -internal-externc-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android -internal-externc-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include -internal-externc-isystem /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -O3 -Wformat -ferror-limit 19 -stack-protector 2 -fgnuc-version=4.2.1 -vectorize-loops -vectorize-slp -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o -x c /home/dorki/Android/Sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompilerABI.c]
+  ignore line: [clang -cc1 version 18.0.1 based upon LLVM 18.0.1 default target x86_64-unknown-linux-gnu]
+  ignore line: [ignoring nonexistent directory "/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include"]
+  ignore line: [ignoring nonexistent directory "/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include"]
+  ignore line: [#include "..." search starts here:]
+  ignore line: [#include <...> search starts here:]
+  ignore line: [ /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include]
+  ignore line: [ /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android]
+  ignore line: [ /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  ignore line: [End of search list.]
+  ignore line: [[2/2] Linking C executable cmTC_1c8d8]
+  ignore line: [Android (12027248  +pgo  +bolt  +lto  +mlgo  based on r522817) clang version 18.0.1 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)]
+  ignore line: [Target: x86_64-none-linux-android29]
+  ignore line: [Thread model: posix]
+  ignore line: [InstalledDir: /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin]
+  ignore line: [Found CUDA installation: /opt/cuda  version ]
+  ignore line: [Found HIP installation: /opt/rocm  version 7.17.0]
+  link line: [ "/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/ld.lld" --sysroot=/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -z now -z relro --hash-style=gnu --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /system/bin/linker64 -o cmTC_1c8d8 /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtbegin_dynamic.o -L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64 -L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29 -L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android -L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib --build-id=sha1 --no-rosegment --no-undefined-version --fatal-warnings --no-undefined CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a -l:libunwind.a -ldl -lc /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a -l:libunwind.a -ldl /home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtend_android.o]
+    arg [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/ld.lld] ==> ignore
+    arg [--sysroot=/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot] ==> ignore
+    arg [-znow] ==> ignore
+    arg [-zrelro] ==> ignore
+    arg [--hash-style=gnu] ==> ignore
+    arg [--eh-frame-hdr] ==> ignore
+    arg [-m] ==> ignore
+    arg [elf_x86_64] ==> ignore
+    arg [-pie] ==> ignore
+    arg [-dynamic-linker] ==> ignore
+    arg [/system/bin/linker64] ==> ignore
+    arg [-o] ==> ignore
+    arg [cmTC_1c8d8] ==> ignore
+    arg [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtbegin_dynamic.o] ==> obj [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtbegin_dynamic.o]
+    arg [-L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64] ==> dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64]
+    arg [-L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29] ==> dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29]
+    arg [-L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android] ==> dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android]
+    arg [-L/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib] ==> dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+    arg [--build-id=sha1] ==> ignore
+    arg [--no-rosegment] ==> ignore
+    arg [--no-undefined-version] ==> ignore
+    arg [--fatal-warnings] ==> ignore
+    arg [--no-undefined] ==> ignore
+    arg [CMakeFiles/cmTC_1c8d8.dir/CMakeCCompilerABI.c.o] ==> ignore
+    arg [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a] ==> lib [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a]
+    arg [-l:libunwind.a] ==> lib [-l:libunwind.a]
+    arg [-ldl] ==> lib [dl]
+    arg [-lc] ==> lib [c]
+    arg [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a] ==> lib [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a]
+    arg [-l:libunwind.a] ==> lib [-l:libunwind.a]
+    arg [-ldl] ==> lib [dl]
+    arg [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtend_android.o] ==> obj [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtend_android.o]
+  remove lib [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a]
+  remove lib [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a]
+  collapse library dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64] ==> [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64]
+  collapse library dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29] ==> [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29]
+  collapse library dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android] ==> [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android]
+  collapse library dir [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib] ==> [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+  implicit libs: [-l:libunwind.a;dl;c;-l:libunwind.a;dl]
+  implicit objs: [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtbegin_dynamic.o;/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29/crtend_android.o]
+  implicit dirs: [/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64;/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/29;/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android;/home/dorki/Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+  implicit fwks: []
+
+
+Determining if the include file alloca.h exists passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_846cd && [1/2] Building C object CMakeFiles/cmTC_846cd.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_846cd
+
+
+
+Determining if the alloca exist passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_20e5e && [1/2] Building C object CMakeFiles/cmTC_20e5e.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_20e5e
+
+
+File /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <alloca.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef alloca
+  return ((int*)(&alloca))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the function floor exists in the m passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_f2726 && [1/2] Building C object CMakeFiles/cmTC_f2726.dir/CheckFunctionExists.c.o
+/home/dorki/Android/Sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:7:3: warning: incompatible redeclaration of library function 'floor' [-Wincompatible-library-redeclaration]
+    7 |   CHECK_FUNCTION_EXISTS(void);
+      |   ^
+<command line>:3:31: note: expanded from macro 'CHECK_FUNCTION_EXISTS'
+    3 | #define CHECK_FUNCTION_EXISTS floor
+      |                               ^
+/home/dorki/Android/Sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:7:3: note: 'floor' is a builtin with type 'double (double)'
+<command line>:3:31: note: expanded from macro 'CHECK_FUNCTION_EXISTS'
+    3 | #define CHECK_FUNCTION_EXISTS floor
+      |                               ^
+1 warning generated.
+[2/2] Linking C executable cmTC_f2726
+
+
+
+Determining if the lrintf exist passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_df810 && [1/2] Building C object CMakeFiles/cmTC_df810.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_df810
+
+
+File /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef lrintf
+  return ((int*)(&lrintf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the lrint exist passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_17b78 && [1/2] Building C object CMakeFiles/cmTC_17b78.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_17b78
+
+
+File /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef lrint
+  return ((int*)(&lrint))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the include file cpuid.h exists passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_5a3b9 && [1/2] Building C object CMakeFiles/cmTC_5a3b9.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_5a3b9
+
+
+
+Determining if the include file xmmintrin.h exists passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_a0d53 && [1/2] Building C object CMakeFiles/cmTC_a0d53.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_a0d53
+
+
+
+Performing C SOURCE FILE Test SSE1_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_3e20a && [1/2] Building C object CMakeFiles/cmTC_3e20a.dir/src.c.o
+[2/2] Linking C executable cmTC_3e20a
+
+
+Source file was:
+int main(void) { return 0; }
+Determining if the include file emmintrin.h exists passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_96282 && [1/2] Building C object CMakeFiles/cmTC_96282.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_96282
+
+
+
+Performing C SOURCE FILE Test SSE2_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_37b5f && [1/2] Building C object CMakeFiles/cmTC_37b5f.dir/src.c.o
+[2/2] Linking C executable cmTC_37b5f
+
+
+Source file was:
+int main(void) { return 0; }
+Determining if the include file smmintrin.h exists passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_9ef94 && [1/2] Building C object CMakeFiles/cmTC_9ef94.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_9ef94
+
+
+
+Performing C SOURCE FILE Test SSE4_1_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_b62b6 && [1/2] Building C object CMakeFiles/cmTC_b62b6.dir/src.c.o
+[2/2] Linking C executable cmTC_b62b6
+
+
+Source file was:
+int main(void) { return 0; }
+Determining if the include file immintrin.h exists passed with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_c3024 && [1/2] Building C object CMakeFiles/cmTC_c3024.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_c3024
+
+
+
+Performing C SOURCE FILE Test AVX2_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_ddf03 && [1/2] Building C object CMakeFiles/cmTC_ddf03.dir/src.c.o
+[2/2] Linking C executable cmTC_ddf03
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test FAST_MATH_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_afc40 && [1/2] Building C object CMakeFiles/cmTC_afc40.dir/src.c.o
+[2/2] Linking C executable cmTC_afc40
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test STACK_PROTECTOR_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_561e2 && [1/2] Building C object CMakeFiles/cmTC_561e2.dir/src.c.o
+[2/2] Linking C executable cmTC_561e2
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test HIDDEN_VISIBILITY_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_a1689 && [1/2] Building C object CMakeFiles/cmTC_a1689.dir/src.c.o
+[2/2] Linking C executable cmTC_a1689
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wall_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_0529e && [1/2] Building C object CMakeFiles/cmTC_0529e.dir/src.c.o
+[2/2] Linking C executable cmTC_0529e
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test W_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_86617 && [1/2] Building C object CMakeFiles/cmTC_86617.dir/src.c.o
+[2/2] Linking C executable cmTC_86617
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wstrictprototypes_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_ed4d2 && [1/2] Building C object CMakeFiles/cmTC_ed4d2.dir/src.c.o
+[2/2] Linking C executable cmTC_ed4d2
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wextra_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_4101b && [1/2] Building C object CMakeFiles/cmTC_4101b.dir/src.c.o
+[2/2] Linking C executable cmTC_4101b
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wcastalign_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_00daf && [1/2] Building C object CMakeFiles/cmTC_00daf.dir/src.c.o
+[2/2] Linking C executable cmTC_00daf
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wnestedexterns_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_ac4b2 && [1/2] Building C object CMakeFiles/cmTC_ac4b2.dir/src.c.o
+[2/2] Linking C executable cmTC_ac4b2
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wshadow_SUPPORTED succeeded with the following output:
+Change Dir: /home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dorki/Android/Sdk/cmake/3.22.1/bin/ninja cmTC_76c8d && [1/2] Building C object CMakeFiles/cmTC_76c8d.dir/src.c.o
+[2/2] Linking C executable cmTC_76c8d
+
+
+Source file was:
+int main(void) { return 0; }
