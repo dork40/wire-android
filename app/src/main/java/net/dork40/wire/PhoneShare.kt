@@ -99,6 +99,7 @@ object PhoneShare {
                 // picture at 318x720 on good Wi-Fi: begin higher, it still backs off when the line is slower.
                 conn.setBitrate(null, plan.startBitrate, plan.maxBitrate ?: ShareQuality.WIFI_MAX_BPS)
                 val sdp = Sdp.localComplete(conn, obs, offer = true)
+                Log.i("wire.share", "offering " + Regex("a=rtpmap:\\d+ (\\w+)/90000").findAll(sdp).map { it.groupValues[1] }.distinct().joinToString())
                 val offer = JSONObject().put("id", shareId).put("sdp", sdp).put("type", "offer")
                     .put("resolution", org.json.JSONArray().put(w).put(h)).put("fps", fps).put("codec", "auto").put("quality", plan.name)
                 Wire.sendShareControl(to, JSONObject().put("kind", "webrtc_offer").put("id", shareId).put("offer", offer))

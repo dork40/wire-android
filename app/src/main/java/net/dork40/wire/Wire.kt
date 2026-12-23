@@ -31,6 +31,7 @@ import net.dork40.wire.proto.Outbox
 import net.dork40.wire.proto.Session
 import net.dork40.wire.proto.Receipts
 import net.dork40.wire.proto.ShareLines
+import net.dork40.wire.proto.VoiceCalls
 import net.dork40.wire.proto.WireCrypto
 import net.dork40.wire.proto.WireCrypto.b64
 import net.dork40.wire.proto.WireCrypto.unb64
@@ -613,7 +614,10 @@ object Wire {
             "file_bin" -> { val (head, data) = s.openFileBin(p.get("blob") as ByteArray); if (head.optString("kind") == "chunk") onFileFrame(link, head, data) }
             "voice" -> {
                 val f = JSONObject(String(s.open(p, Session.AAD_VOICE)))
-                if (f.optString("kind") == "offer") system(chat, "${link.name} started a voice call. Voice calls are not supported in the Android app yet.")
+                VoiceCalls.answer(f)?.let {
+                    link.send(s.voice(it))
+                    system(chat, "${link.name} tried to call you. Voice calls are not supported in the Android app yet, so the call was turned down.")
+                }
             }
         }
     }
