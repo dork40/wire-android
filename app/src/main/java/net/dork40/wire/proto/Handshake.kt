@@ -55,6 +55,7 @@ class Session(val peerName: String, val peerPub: ByteArray, val peerSignPub: Byt
         seal("msg", AAD_MESSAGE, text.toByteArray()) { put("id", id); put("reply_to", replyTo ?: JSONObject.NULL) }
     fun control(frame: JSONObject) = seal("control", AAD_CONTROL, frame.toString().toByteArray())
     fun image(frame: JSONObject) = seal("image", AAD_IMAGE, frame.toString().toByteArray())
+    fun voice(frame: JSONObject) = seal("voice", AAD_VOICE, frame.toString().toByteArray())
     fun file(frame: JSONObject) = seal("file_relay", AAD_FILE, frame.toString().toByteArray())
 
     /** Body of a binary file frame: nonce + AES-GCM(header length u16 | header JSON | raw chunk). */
