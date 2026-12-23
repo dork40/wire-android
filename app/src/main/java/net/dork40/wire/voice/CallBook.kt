@@ -40,6 +40,7 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
     var startedAt: Long? = null; private set
     /** A normal phone call is going on. */
     var busy = false
+    private var rosterAt: Long? = null
     val active get() = legs.isNotEmpty()
 
     fun call(names: List<String>) {
@@ -149,8 +150,16 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
         if (startedAt == null) startedAt = now()
         out.join(name, opus)
         val in_ = legs.filterValues { it.phase == Phase.TALKING }.keys
-        // The new one first: the others call them as soon as they read this, and by then they should know who that is.
-        if (in_.size > 1) { val all = Signal.Roster((in_ + me().lowercase()).sorted()); (listOf(name) + (in_ - name)).forEach { out.signal(it, all) } }
+        // The new one hears it first. The others call them as soon as they read it, and would be a stranger until then.
+        if (roster(name)) rosterAt = now() + ROSTER_LATER
+    }
+
+    private fun roster(vararg to: String): Boolean {
+        val all = legs.filterValues { it.phase == Phase.TALKING }.keys
+        if (all.size < 2) return false
+        val names = Signal.Roster((all + me().lowercase()).sorted())
+        (if (to.isEmpty()) all else to.toSet()).forEach { out.signal(it, names) }
+        return true
     }
 
     private fun drop(name: String, why: String, quiet: Boolean = false) {
@@ -162,12 +171,13 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
         // People somebody else has added are no reason to stay when that somebody has gone.
         if (legs.values.all { it.mesh && it.talkedFrom == null }) {
             legs.filterValues { it.phase == Phase.CALLING }.keys.forEach { out.signal(it, Signal.End) }; legs.clear() }
-        if (legs.isEmpty()) { ended = why; startedAt = null; named.clear() }
+        if (legs.isEmpty()) { ended = why; startedAt = null; rosterAt = null; named.clear() }
     }
 
     /** About once a second. */
     fun tick() {
         val t = now()
+        if (rosterAt?.let { t >= it } == true) { rosterAt = null; roster() }
         for ((name, offer) in offers.entries.toList()) if (t - offer.at > ANSWER) { offers.remove(name); out.line(name, MISSED) }
         for ((name, leg) in legs.entries.toList()) {
             if (leg.offerAt?.let { t >= it } == true) offer(name)
@@ -188,6 +198,7 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
         const val ANSWER = 85_000L
         const val RETURN = 60_000L
         private const val OTHERS_FIRST = 3_000L
+        private const val ROSTER_LATER = 400L
         private const val MISSED = "Missed voice call"
     }
 }
