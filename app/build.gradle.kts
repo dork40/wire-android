@@ -61,7 +61,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources { excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES") } }
-    testOptions { unitTests.all { it.systemProperty("wire.src", System.getenv("WIRE_SRC") ?: "") } }
+    testOptions { unitTests.isIncludeAndroidResources = true; unitTests.all { it.systemProperty("wire.src", System.getenv("WIRE_SRC") ?: "") } }
 }
 
 dependencies {
@@ -80,5 +80,9 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    // Without its newer Bouncy Castle: the crypto tests have to run on the version the app ships.
+    testImplementation("org.robolectric:robolectric:4.18.1") { exclude(group = "org.bouncycastle") }
     testImplementation("org.json:json:20240303")
 }
