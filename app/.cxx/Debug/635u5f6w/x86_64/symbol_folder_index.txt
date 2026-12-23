@@ -1,1 +1,0 @@
-/home/dorki/projects/wire-android-voice/app/build/intermediates/cxx/Debug/635u5f6w/obj/x86_64

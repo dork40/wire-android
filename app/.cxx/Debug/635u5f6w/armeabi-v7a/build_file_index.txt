@@ -1,2 +1,0 @@
-/home/dorki/projects/wire-android-voice/app/.cxx/Debug/635u5f6w/armeabi-v7a/_deps/opus-src/CMakeLists.txt
-/home/dorki/projects/wire-android-voice/app/src/main/cpp/CMakeLists.txt
