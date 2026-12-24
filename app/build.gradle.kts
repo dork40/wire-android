@@ -77,7 +77,7 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true; unitTests.all {
         it.systemProperty("wire.src", System.getenv("WIRE_SRC") ?: "")
         it.dependsOn(hostOpus)
-        it.systemProperty("wire.opus", hostOpusDir.get().file("libwireopus.so").asFile.path)
+        it.systemProperty("java.library.path", hostOpusDir.get().asFile.path)
     } }
 }
 
