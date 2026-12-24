@@ -149,7 +149,6 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
         if (leg.talkedFrom == null) leg.talkedFrom = now()
         if (startedAt == null) startedAt = now()
         out.join(name, opus)
-        val in_ = legs.filterValues { it.phase == Phase.TALKING }.keys
         // The new one hears it first. The others call them as soon as they read it, and would be a stranger until then.
         if (roster(name)) rosterAt = now() + ROSTER_LATER
     }
