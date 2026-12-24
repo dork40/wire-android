@@ -47,3 +47,6 @@ See [what the server sees](https://github.com/dork40/wire#what-the-server-sees).
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+In short: free to use, change and fork, without any warranty, and at your own risk.
+See the [disclaimer](DISCLAIMER.md).
