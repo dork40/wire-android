@@ -103,6 +103,10 @@ class Store(context: Context) {
     var groupInvites: Boolean
         get() = prefs.getBoolean("group_invites", true)
         set(v) = prefs.edit().putBoolean("group_invites", v).apply()
+    /** wire's own sounds instead of the phone's, once there are any (Sounds.kt). */
+    var wireSounds: Boolean
+        get() = prefs.getBoolean("wire_sounds", true)
+        set(v) = prefs.edit().putBoolean("wire_sounds", v).apply()
     var stayOnline: Boolean
         get() = prefs.getBoolean("stay_online", false)
         set(v) = prefs.edit().putBoolean("stay_online", v).apply()

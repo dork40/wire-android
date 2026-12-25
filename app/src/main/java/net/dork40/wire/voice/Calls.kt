@@ -1,20 +1,16 @@
 package net.dork40.wire.voice
 
 import android.content.Context
-import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -168,8 +164,7 @@ object Calls : CallBook.Out {
         devices(talking && !held)
         if (!book.active && (awake != null || group != null || muted || deafened)) end()
         if (book.startedAt != null) began = book.startedAt
-        val ringing = book.offers.isNotEmpty() && !Wire.store.dnd && !book.active && !phoneBusy()
-        Ringer.ring(ctx, ringing)
+        Ringer.ring(ctx, book.offers.isNotEmpty() && !Wire.store.dnd && !phoneBusy())
         Notify.incomingCall(ctx, book.offers.keys.lastOrNull()?.takeIf { !Wire.foreground && !Wire.store.dnd }?.let(::shown), adding = book.active)
         if (book.active) CallService.update(ctx) else CallService.stop(ctx)
         show()
@@ -196,7 +191,7 @@ object Calls : CallBook.Out {
                 Wire.voiceSignal(s.name, Signal.Ping(SystemClock.elapsedRealtimeNanos() / 1e9))
                 Wire.voiceSignal(s.name, Signal.Report(round(s.loss * 100) / 100, round(s.jitterMs * 10) / 10))
             }
-            if (ticks % 10 == 0) for (s in stats) Log.i(TAG, "received ${s.received}, loss %.1f%%, jitter %.1f ms, buffer %.0f ms, repaired ${s.repaired}, concealed ${s.concealed}, dropped ${s.dropped}, late ${s.late}, round trip %.0f ms; sent ${e.sentPackets}, microphone %.0f dB, ${card?.describe()}"
+            if (ticks % 10 == 0) for (s in stats) Log.i(TAG, "received ${s.received}, loss %.1f%%, jitter %.1f ms, buffer %.0f ms, repaired ${s.repaired}, concealed ${s.concealed}, dropped ${s.dropped}, late ${s.late}, round trip %.0f ms; sent ${e.sentPackets}, microphone %.0f dB (${e.empty} empty, ${e.noSpeech} no speech of ${e.heard}), ${card?.describe()}"
                 .format(s.loss, s.jitterMs, s.bufferMs, s.roundTripMs ?: -1.0, e.microphoneDb))
         }
         changed()
@@ -285,22 +280,5 @@ object Calls : CallBook.Out {
     /** Android lets the microphone service start only while the app is on screen. */
     private fun service(): Boolean = book.active || try { CallService.start(ctx); true } catch (e: Exception) {
         Log.w(TAG, "call service: $e"); Wire.notice = "Open wire to start or answer a call."; false
-    }
-}
-
-/** The phone's own ringtone and vibration while somebody calls; silent and Do Not Disturb are respected by Android. */
-private object Ringer {
-    private var tone: android.media.Ringtone? = null
-    private var on = false
-
-    fun ring(ctx: Context, ring: Boolean) {
-        if (ring == on) return
-        on = ring
-        @Suppress("DEPRECATION") val vibrator = ctx.getSystemService(Vibrator::class.java)
-        if (!ring) { runCatching { tone?.stop() }; tone = null; vibrator?.cancel(); return }
-        val use = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-        tone = runCatching { RingtoneManager.getRingtone(ctx, RingtoneManager.getActualDefaultRingtoneUri(ctx, RingtoneManager.TYPE_RINGTONE))?.apply { audioAttributes = use; isLooping = true; play() } }.getOrNull()
-        if (ctx.getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_SILENT)
-            runCatching { vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 800, 1200), 0), use) }
     }
 }

@@ -332,6 +332,11 @@ fun SettingsScreen(back: () -> Unit) {
                 SettingRow("Allow group invites", "When off, nobody can invite you to a group.", { Toggle(s.groupInvites) { s.groupInvites = it; Wire.syncPreferences(); tick++ } })
                 SettingRow("Do not disturb", "Friends see you as busy, and notifications stay quiet.", { Toggle(s.dnd) { s.dnd = it; Wire.syncPreferences(); tick++ } })
                 SettingRow("Hide from screenshots", "Blocks screenshots and the recent-apps preview.", { Toggle(s.secureScreen) { s.secureScreen = it; tick++; (ctx as? android.app.Activity)?.recreate() } })
+                if (net.dork40.wire.Sounds.any) {
+                    SectionLabel("Sounds")
+                    SettingRow("Ringtone and message sound", if (s.wireSounds) "wire's own sounds, at the phone's ring and notification volume." else "The sounds set in Android.",
+                        { Text(if (s.wireSounds) "wire" else "Phone", style = T.small) }) { s.wireSounds = !s.wireSounds; tick++ }
+                }
                 SectionLabel("Background")
                 SettingRow("Stay online", "Keeps a quiet notification so messages arrive while the app is closed. Off by default.",
                     { Toggle(s.stayOnline) { s.stayOnline = it; net.dork40.wire.OnlineService.sync(ctx); tick++ } })

@@ -103,6 +103,10 @@ class VoiceEngine(private val send: (String, ByteArray) -> Unit) {
     @Volatile var speaking = false; private set
     @Volatile var sentPackets = 0L; private set
     @Volatile var microphoneDb = -90.0; private set
+    /** 20 ms pieces: from the microphone, of those without any sound at all, and with sound but not taken for speech. For the log. */
+    @Volatile var heard = 0L; private set
+    @Volatile var empty = 0L; private set
+    @Volatile var noSpeech = 0L; private set
 
     val watch = MicWatch()
 
@@ -168,6 +172,7 @@ class VoiceEngine(private val send: (String, ByteArray) -> Unit) {
         microphoneDb = SpeechDetector.levelDb(sound)
         watch.hear(sound)
         val speech = detector.speech(sound)
+        heard++; if (microphoneDb <= -89) empty++ else if (!speech) noSpeech++
         val on = speech && !muted && !deafened
         speaking = on
         if (!on) { endSpurt(); return }

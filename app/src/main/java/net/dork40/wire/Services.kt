@@ -108,6 +108,8 @@ object ShareSession {
 /** Message notifications: only while "Stay online" is on and the app is not on screen. */
 object Notify {
     private const val CHANNEL = "messages"
+    private const val OWN_CHANNEL = "messages_wire"
+    private val messages get() = if (Sounds.message != null && Wire.store.wireSounds) OWN_CHANNEL else CHANNEL
     private const val SERVICE_CHANNEL = "online"
     const val CALL_CHANNEL = "call"
     private const val RING_CHANNEL = "ring"
@@ -119,6 +121,9 @@ object Notify {
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH))
+        // Android never changes the sound of a channel that exists, so wire's own sound has a channel of its own.
+        Sounds.message?.let { nm.createNotificationChannel(NotificationChannel(OWN_CHANNEL, "Messages, wire's sound", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(Sounds.uri(ctx, it), android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build()) }) }
         nm.createNotificationChannel(NotificationChannel(CALL_CHANNEL, "Running call", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
         // wire plays the phone's ringtone itself, so that it stops the moment somebody answers.
         nm.createNotificationChannel(NotificationChannel(RING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
@@ -131,7 +136,7 @@ object Notify {
         val open = PendingIntent.getActivity(ctx, chat.key.hashCode(), Intent(ctx, MainActivity::class.java).putExtra("chat", chat.key)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val body = msg.attachment?.let { "Sent ${it.name}" } ?: msg.text
-        val n = Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat).setContentTitle(if (chat.group) "${chat.title} · ${msg.from}" else chat.title)
+        val n = Notification.Builder(ctx, messages).setSmallIcon(R.drawable.ic_stat).setContentTitle(if (chat.group) "${chat.title} · ${msg.from}" else chat.title)
             .setContentText(body.take(200)).setAutoCancel(true).setContentIntent(open).build()
         runCatching { ctx.getSystemService(NotificationManager::class.java).notify(chat.key.hashCode(), n) }
     }
@@ -161,7 +166,7 @@ object Notify {
         val key = Wire.dmKey(name)
         val open = PendingIntent.getActivity(ctx, key.hashCode(), Intent(ctx, MainActivity::class.java).putExtra("chat", key)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        runCatching { ctx.getSystemService(NotificationManager::class.java).notify(key.hashCode(), Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat)
+        runCatching { ctx.getSystemService(NotificationManager::class.java).notify(key.hashCode(), Notification.Builder(ctx, messages).setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(name).setContentText("Missed voice call").setAutoCancel(true).setContentIntent(open).build()) }
     }
 

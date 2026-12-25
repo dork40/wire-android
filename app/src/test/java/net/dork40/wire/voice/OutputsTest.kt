@@ -1,6 +1,7 @@
 package net.dork40.wire.voice
 
 import android.media.AudioManager
+import android.media.AudioDeviceInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,5 +43,12 @@ class OutputsTest {
         assertEquals(Output.EARPIECE, Outputs.speaker(phone, false))
         assertEquals(Output.BLUETOOTH, Outputs.speaker(phone + Output.BLUETOOTH, false))
         assertEquals(null, Outputs.speaker(setOf(Output.SPEAKER), false))
+    }
+
+    @Test fun `it rings on the loudspeaker whatever else is there`() {
+        val types = listOf(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, 24 /* the quieter "safe" profile of the loudspeaker */, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        assertEquals(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, Ringer.speaker(types) { it })
+        assertEquals(null, Ringer.speaker(types - AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { it })
     }
 }
