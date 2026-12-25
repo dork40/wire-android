@@ -449,7 +449,10 @@ object Wire {
             val pubB = verifyDirectoryPeer(name, pub, signPub, sig)
             val link = links[name.lowercase()]
             if (link != null && link.alive && !link.stream.obs.interrupted) {
-                asks.opened(name); rooms.add(name.lowercase())
+                rooms.add(name.lowercase())
+                // They may have dropped this connection already and make a new one; that is then the chat as well.
+                val again = expect(name, pubB)
+                main.postDelayed({ expected.remove(name.lowercase(), again); asks.opened(name) }, P2P_CONNECT_SECONDS * 1000L)
                 ui { chat.link = LinkState.OPEN; loadMessages(chat); flushOutbox(link) }; return
             }
             ui { chat.link = LinkState.CONNECTING }
