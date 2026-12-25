@@ -37,6 +37,9 @@ data class CallView(
 ) {
     data class Person(val name: String, val phase: Phase, val interrupted: Boolean, val speaking: Boolean)
     val active get() = people.isNotEmpty()
+    /** There is a choice between the loudspeaker and something at or in the ear. */
+    val hasSpeaker get() = Output.SPEAKER in outputs && outputs.size > 1
+    val onSpeaker get() = output == Output.SPEAKER
     /** Somebody can hear us right now. */
     val talking get() = people.any { it.phase == Phase.TALKING && !it.interrupted }
 
@@ -111,7 +114,9 @@ object Calls : CallBook.Out {
     fun hangUp() { book.hangUp(); changed() }
     fun mute(on: Boolean) { muted = on; if (!on) deafened = false; apply(); changed() }
     fun deafen(on: Boolean) { deafened = on; apply(); changed() }
+    /** Stays for the whole call, also when the connection was gone for a while. */
     fun choose(o: Output) { wish = o; route(); changed() }
+    fun speaker(on: Boolean) { Outputs.speaker(there().toSet(), on)?.let(::choose) }
     fun signedOut() { if (Looper.myLooper() == Looper.getMainLooper()) { book.offers.keys.toList().forEach { book.decline(it) }; hangUp() } }
     private fun apply() { engine?.let { it.muted = muted; it.deafened = deafened } }
 

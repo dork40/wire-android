@@ -19,6 +19,9 @@ object Outputs {
     fun choose(there: Set<Output>, wish: Output?): Output? =
         wish?.takeIf { it in there } ?: listOf(Output.BLUETOOTH, Output.WIRED, Output.EARPIECE, Output.SPEAKER).firstOrNull { it in there }
 
+    /** What the Speaker button does: on is the loudspeaker, off is whatever the call would use by itself without it. */
+    fun speaker(there: Set<Output>, on: Boolean): Output? = if (on) Output.SPEAKER.takeIf { it in there } else choose(there - Output.SPEAKER, null)
+
     /**
      * A normal phone call silences ours; a ringing phone does not yet. [mode] is AudioManager.mode,
      * [focusLost] says that another app wants the sound for a while (an assistant, another call).

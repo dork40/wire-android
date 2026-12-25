@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import net.dork40.wire.Wire
 import net.dork40.wire.voice.CallView
 import net.dork40.wire.voice.Calls
+import net.dork40.wire.voice.Output
 import net.dork40.wire.voice.Phase
 
 @Composable
@@ -82,6 +83,7 @@ fun CallBar(open: () -> Unit, answer: (String) -> Unit) {
         }
         if (v.active) {
             if (v.startedAt != null) MuteBtn(v)
+            if (v.hasSpeaker) SpeakerBtn(v)
             EndBtn("Hang up", "Hang up")
             { Calls.hangUp() }
         }
@@ -92,6 +94,10 @@ fun CallBar(open: () -> Unit, answer: (String) -> Unit) {
 @Composable
 private fun MuteBtn(v: CallView) = Btn(if (v.muted || v.deafened) "Unmute" else "Mute",
     Modifier.semantics { contentDescription = if (v.muted || v.deafened) "Unmute your microphone" else "Mute your microphone" }, primary = v.muted || v.deafened) { Calls.mute(!(v.muted || v.deafened)) }
+
+@Composable
+private fun SpeakerBtn(v: CallView) = Btn("Speaker", Modifier.semantics { contentDescription = if (v.onSpeaker) "Turn the loudspeaker off" else "Turn the loudspeaker on" },
+    primary = v.onSpeaker) { Calls.speaker(!v.onSpeaker) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -148,7 +154,9 @@ fun CallScreen(back: () -> Unit, answer: (String) -> Unit) {
                 val off = v.muted || v.deafened
                 Switch("Microphone", if (off) "Off. Nobody hears you." else "On", !off) { Calls.mute(!off) }
                 Switch("Sound", if (v.deafened) "Off. You hear nobody and nobody hears you." else "On", !v.deafened) { Calls.deafen(!v.deafened) }
-                if (v.outputs.isNotEmpty()) SettingRow("Listen on", v.output?.label ?: "Phone", { if (v.outputs.size > 1) Text("Change", style = T.small) },
+                if (v.hasSpeaker) Switch("Speaker", if (v.onSpeaker) "On. The call comes out of the loudspeaker." else "Off. Listening on ${(v.output ?: Output.EARPIECE).label.lowercase()}.", v.onSpeaker) { Calls.speaker(!v.onSpeaker) }
+                // With a headset there is more to choose from than on and off.
+                if (v.outputs.size != 2) SettingRow("Listen on", v.output?.label ?: "Phone", { if (v.outputs.size > 1) Text("Change", style = T.small) },
                     if (v.outputs.size > 1) ({ sheet = true }) else null)
                 EndBtn("Hang up", "Hang up", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) { Calls.hangUp() }
             }

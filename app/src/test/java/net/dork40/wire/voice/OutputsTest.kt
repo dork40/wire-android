@@ -35,4 +35,12 @@ class OutputsTest {
         assertEquals("On hold: phone call", view(Phase.TALKING, 1000).copy(held = true).state(66_000))
         assertEquals("anna declined", CallView(ended = "anna declined").state(0))
     }
+
+    @Test fun `the speaker button goes back to what is worn`() {
+        val phone = setOf(Output.EARPIECE, Output.SPEAKER)
+        assertEquals(Output.SPEAKER, Outputs.speaker(phone, true))
+        assertEquals(Output.EARPIECE, Outputs.speaker(phone, false))
+        assertEquals(Output.BLUETOOTH, Outputs.speaker(phone + Output.BLUETOOTH, false))
+        assertEquals(null, Outputs.speaker(setOf(Output.SPEAKER), false))
+    }
 }
