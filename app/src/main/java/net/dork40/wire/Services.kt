@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import net.dork40.wire.net.PcObserver
 import net.dork40.wire.net.Rtc
 import net.dork40.wire.net.Sdp
+import net.dork40.wire.proto.FrameGaps
 import org.json.JSONObject
 import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
@@ -38,12 +40,16 @@ object ShareSession {
         if (!Wire.answerShare(shareId, true)) return
         stopLocal()
         id = shareId; peer = from; state = "Connecting"; relayed = false
+        val gaps = FrameGaps()
         Thread {
             try {
                 val obs = object : PcObserver() {
                     override fun onTrack(transceiver: RtpTransceiver?) {
                         val t = transceiver?.receiver?.track()
-                        if (t is VideoTrack && t.kind() == MediaStreamTrack.VIDEO_TRACK_KIND) Wire.ui { track = t; state = "Live" }
+                        if (t is VideoTrack && t.kind() == MediaStreamTrack.VIDEO_TRACK_KIND) {
+                            t.addSink { gaps.frame(SystemClock.elapsedRealtime()) }
+                            Wire.ui { track = t; state = "Live" }
+                        }
                     }
                     override fun onConnectionChange(state: PeerConnection.PeerConnectionState?) {
                         if (state == PeerConnection.PeerConnectionState.FAILED || state == PeerConnection.PeerConnectionState.CLOSED)
@@ -57,11 +63,30 @@ object ShareSession {
                 val answer = Sdp.localComplete(conn, obs, offer = false)
                 Wire.sendShareControl(from, JSONObject().put("kind", "webrtc_answer").put("id", shareId)
                     .put("answer", JSONObject().put("sdp", answer).put("type", "answer")))
+                logStats(conn, gaps)
             } catch (e: Exception) {
                 Log.w("wire.share", "share failed: $e")
                 Wire.ui { state = "Could not open the share: ${e.message}" }
             }
         }.start()
+    }
+
+    /** One line now and then in logcat: what really arrives, which decoder shows it and what holds it up. */
+    private fun logStats(conn: PeerConnection, gaps: FrameGaps) {
+        while (pc === conn) {
+            Thread.sleep(5000)
+            if (pc !== conn) return
+            val (fps, longest) = gaps.take(SystemClock.elapsedRealtime())
+            runCatching { conn.getStats { r ->
+                val s = r.statsMap.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" }?.members ?: return@getStats
+                val pair = r.statsMap.values.firstOrNull { it.type == "candidate-pair" && it.members["nominated"] == true }?.members
+                val local = r.statsMap[pair?.get("localCandidateId")]?.members
+                val held = (s["jitterBufferDelay"] as? Double ?: 0.0) * 1000 / maxOf(1L, (s["jitterBufferEmittedCount"] as? java.math.BigInteger)?.toLong() ?: 1L)
+                Log.i("wire.share", "watching %sx%s %.1f fps, longest gap %d ms (arrived %s, decoded %s, dropped %s, jitter %s s), %s bytes, lost %s, repeats asked %s, keyframes asked %s, got %s, buffer %.0f ms, round trip %s s, over %s, decoder %s".format(
+                    s["frameWidth"], s["frameHeight"], fps, longest, s["framesReceived"], s["framesDecoded"], s["framesDropped"], s["jitter"], s["bytesReceived"], s["packetsLost"], s["nackCount"], s["pliCount"], s["keyFramesDecoded"], held,
+                    pair?.get("currentRoundTripTime"), local?.get("networkType"), s["decoderImplementation"]))
+            } }
+        }
     }
 
     private fun stopLocal() {
@@ -80,26 +105,70 @@ object ShareSession {
     fun stopped(shareId: String) = Wire.ui { if (id == shareId) { stopLocal(); state = "${peer} stopped sharing" } }
 }
 
-/** Message notifications: only while "Stay online" is on and the app is not on screen. */
+/** Notifications while the app is not on screen, and the sound for a chat that is not the one on screen. */
 object Notify {
-    private const val CHANNEL = "messages"
     private const val SERVICE_CHANNEL = "online"
+    const val CALL_CHANNEL = "call"
+    private const val RING_CHANNEL = "ring"
+    private const val RING_ID = 4
+    private var ringing: String? = null
+    /** Only our own notification may answer a call: other apps can start the activity, but do not know this. */
+    val answerToken: String = net.dork40.wire.proto.WireCrypto.newId()
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH))
+        Sounds.channel(ctx)
+        nm.createNotificationChannel(NotificationChannel(CALL_CHANNEL, "Running call", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
+        // wire plays the phone's ringtone itself, so that it stops the moment somebody answers.
+        nm.createNotificationChannel(NotificationChannel(RING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
         nm.createNotificationChannel(NotificationChannel(SERVICE_CHANNEL, "Staying online", NotificationManager.IMPORTANCE_MIN))
     }
 
+    /** A new message from somebody else. */
     fun message(chat: Chat, msg: Msg) {
-        if (Wire.foreground || !Wire.store.stayOnline || Wire.store.dnd) return
         val ctx = Wire.ctx
+        when (Alert.of(Wire.foreground, Wire.visibleChat == chat.key, Wire.store.dnd)) {
+            Alert.NOTHING -> return
+            Alert.PING -> { Sounds.ping(ctx); return }
+            Alert.NOTIFICATION -> {}
+        }
         val open = PendingIntent.getActivity(ctx, chat.key.hashCode(), Intent(ctx, MainActivity::class.java).putExtra("chat", chat.key)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val body = msg.attachment?.let { "Sent ${it.name}" } ?: msg.text
-        val n = Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat).setContentTitle(if (chat.group) "${chat.title} · ${msg.from}" else chat.title)
-            .setContentText(body.take(200)).setAutoCancel(true).setContentIntent(open).build()
+        val n = Notification.Builder(ctx, Sounds.channel(ctx)).setSmallIcon(R.drawable.ic_stat).setContentTitle(if (chat.group) "${chat.title} · ${msg.from}" else chat.title)
+            .setContentText(body.take(200)).setAutoCancel(true).setContentIntent(open)
+            // The next one of a burst is shown without a sound.
+            .apply { if (!Sounds.mayPing()) setGroup("quiet").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY) }.build()
         runCatching { ctx.getSystemService(NotificationManager::class.java).notify(chat.key.hashCode(), n) }
+    }
+
+    /** Somebody calls while wire is not on screen; null takes the notification away. */
+    fun incomingCall(ctx: Context, name: String?, adding: Boolean) {
+        if (name == ringing) return
+        ringing = name
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (name == null) { nm.cancel(RING_ID); return }
+        channels(ctx)
+        fun open(code: Int, more: Intent.() -> Unit) = PendingIntent.getActivity(ctx, code, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).apply(more),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val show = open(40) {}
+        val answer = open(41) { putExtra("answer", name).putExtra("token", answerToken) }
+        val decline = PendingIntent.getBroadcast(ctx, 42, Intent(ctx, CallReceiver::class.java).setAction("decline").putExtra("name", name),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val b = Notification.Builder(ctx, RING_CHANNEL).setSmallIcon(R.drawable.ic_stat).setContentTitle(name).setContentText(if (adding) "wants to join your call" else "Voice call")
+            .setOngoing(true).setCategory(Notification.CATEGORY_CALL).setContentIntent(show).setFullScreenIntent(show, true).setTimeoutAfter(90_000)
+        if (Build.VERSION.SDK_INT >= 31) b.setStyle(Notification.CallStyle.forIncomingCall(android.app.Person.Builder().setName(name).setImportant(true).build(), decline, answer))
+        else b.addAction(Notification.Action.Builder(null, "Decline", decline).build()).addAction(Notification.Action.Builder(null, "Answer", answer).build())
+        runCatching { nm.notify(RING_ID, b.build()) }.onFailure { Log.w("wire.voice", "call notification: $it") }
+    }
+
+    fun missedCall(ctx: Context, name: String) {
+        if (Wire.foreground || Wire.store.dnd) return
+        val key = Wire.dmKey(name)
+        val open = PendingIntent.getActivity(ctx, key.hashCode(), Intent(ctx, MainActivity::class.java).putExtra("chat", key)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        runCatching { ctx.getSystemService(NotificationManager::class.java).notify(key.hashCode(), Notification.Builder(ctx, Sounds.channel(ctx)).setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(name).setContentText("Missed voice call").setAutoCancel(true).setContentIntent(open).build()) }
     }
 
     fun clear(chat: Chat) = runCatching { Wire.ctx.getSystemService(NotificationManager::class.java).cancel(chat.key.hashCode()) }

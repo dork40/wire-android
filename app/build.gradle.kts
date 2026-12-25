@@ -14,6 +14,15 @@ val keystoreProps = Properties().apply {
 }
 val hasReleaseKey = keystoreProps.getProperty("storeFile") != null
 
+// The unit tests run on this computer and need the voice code (libopus) built for it as well.
+val hostOpusDir = layout.buildDirectory.dir("host-opus")
+val hostOpus by tasks.registering(Exec::class) {
+    val source = file("src/main/cpp"); val out = hostOpusDir.get().asFile
+    inputs.dir(source); outputs.file(File(out, "libwireopus.so"))
+    environment("JAVA_HOME", System.getProperty("java.home"))
+    commandLine("sh", "-c", "cmake -S '$source' -B '$out' -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-w >/dev/null && cmake --build '$out' --target wireopus -j 3 >/dev/null")
+}
+
 android {
     namespace = "net.dork40.wire"
     compileSdk = 35
@@ -31,9 +40,13 @@ android {
         applicationId = "net.dork40.wire"
         minSdk = 29
         targetSdk = 35
-        versionCode = 102
-        versionName = "1.0.2"
+        versionCode = 104
+        versionName = "1.1.0-test2"
     }
+
+    ndkVersion = "27.0.12077973"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    defaultConfig { externalNativeBuild { cmake { targets("wireopus"); cFlags("-O3") } } }
 
     signingConfigs {
         if (hasReleaseKey) {
@@ -61,7 +74,11 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources { excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES") } }
-    testOptions { unitTests.all { it.systemProperty("wire.src", System.getenv("WIRE_SRC") ?: "") } }
+    testOptions { unitTests.isIncludeAndroidResources = true; unitTests.all {
+        it.systemProperty("wire.src", System.getenv("WIRE_SRC") ?: "")
+        it.dependsOn(hostOpus)
+        it.systemProperty("java.library.path", hostOpusDir.get().asFile.path)
+    } }
 }
 
 dependencies {
@@ -80,5 +97,9 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    // Without its newer Bouncy Castle: the crypto tests have to run on the version the app ships.
+    testImplementation("org.robolectric:robolectric:4.18.1") { exclude(group = "org.bouncycastle") }
     testImplementation("org.json:json:20240303")
 }

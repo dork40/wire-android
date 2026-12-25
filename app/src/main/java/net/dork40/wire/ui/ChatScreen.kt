@@ -46,6 +46,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -59,9 +61,10 @@ import net.dork40.wire.Notify
 import net.dork40.wire.ShareSession
 import net.dork40.wire.PhoneShare
 import net.dork40.wire.Wire
+import net.dork40.wire.voice.Calls
 
 @Composable
-fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
+fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat) -> Unit) {
     val ctx = LocalContext.current
     var draft by androidx.compose.runtime.saveable.rememberSaveable(chat.key) { mutableStateOf("") }
     var attachSheet by remember { mutableStateOf(false) }
@@ -77,6 +80,7 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
     DisposableEffect(chat.key) {
         Wire.loadMessages(chat); Wire.visibleChat = chat.key; chat.unread = 0; Notify.clear(chat)
         if (!chat.group && chat.link == LinkState.NONE) Wire.openDirect(peer)
+        if (chat.group) Wire.refreshGroups()
         onDispose { Wire.visibleChat = null }
     }
     LaunchedEffect(chat.key) { while (true) { delay(1000); now = System.currentTimeMillis() } }
@@ -115,6 +119,8 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
         Column(Modifier.fillMaxSize().imePadding()) {
             Header(chat.title.ifEmpty { peer }, sub, left = { Link("‹", color = C.text, modifier = Modifier.padding(end = 4.dp), onClick = back) }) {
                 if (!chat.group && chat.link != LinkState.OPEN && chat.link != LinkState.ASKING && chat.link != LinkState.CONNECTING) Link("Connect") { Wire.openDirect(peer) }
+                if (!Calls.view.active || (!chat.group && Calls.view.people.none { it.name.equals(peer, true) }))
+                    Link("Call", Modifier.semantics { contentDescription = "Voice call with ${chat.title.ifEmpty { peer }}" }, color = C.text) { call(chat) }
                 if (!chat.group) Link("Safety") { safetySheet = true }
                 else Link("Leave") { Wire.leaveGroup(group?.optString("name") ?: peer); back() }
             }

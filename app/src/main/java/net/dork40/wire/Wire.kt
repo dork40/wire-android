@@ -31,11 +31,12 @@ import net.dork40.wire.proto.Outbox
 import net.dork40.wire.proto.Session
 import net.dork40.wire.proto.Receipts
 import net.dork40.wire.proto.ShareLines
-import net.dork40.wire.proto.VoiceCalls
 import net.dork40.wire.proto.WireCrypto
 import net.dork40.wire.proto.WireCrypto.b64
 import net.dork40.wire.proto.WireCrypto.unb64
 import net.dork40.wire.store.Store
+import net.dork40.wire.voice.Calls
+import net.dork40.wire.voice.Signal
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -64,7 +65,15 @@ class PeerLink(val name: String, val stream: DataChannelStream, val session: Ses
         val frame = Frames.encodeBinary(body)
         synchronized(this) { stream.write(frame) }
     }
-    fun close() { alive = false; stream.close(); ordered.shutdown() }
+    /** Sound for clients without a voice channel. When the line is busy the oldest pieces are dropped. */
+    private val sound = java.util.concurrent.ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, java.util.concurrent.ArrayBlockingQueue(8),
+        java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy()).apply { allowCoreThreadTimeOut(true) }
+    fun audio(piece: ByteArray) {
+        val packet = session.audio(piece)
+        if (Session.CAP_VOICE in session.caps && stream.sendDatagram(packet.toString().toByteArray())) return
+        runCatching { sound.execute { runCatching { send(packet) } } }
+    }
+    fun close() { alive = false; stream.close(); ordered.shutdown(); sound.shutdownNow() }
 }
 
 /** The whole client: directory session, P2P links, chats, transfers. State is Compose-observable. */
@@ -94,8 +103,13 @@ object Wire {
 
     private var dir: TlsStream? = null
     private var dirKey: ByteArray? = null
+    @Volatile private var dirNetwork: Network? = null
     private var p2p: P2PConnector? = null
     private val links = ConcurrentHashMap<String, PeerLink>()
+    /** Links both sides have agreed to as a chat. The desktop takes calls only there, not on links made for a group. */
+    private val rooms = ConcurrentHashMap.newKeySet<String>()
+    private val asks = Asks()
+    private fun roomFor(name: String) = name.lowercase() in rooms || asks.coming(name)
     private class Expected(val pub: ByteArray, val event: CountDownLatch = CountDownLatch(1))
     private val expected = ConcurrentHashMap<String, Expected>()
     private val outbox = ConcurrentHashMap<String, Outbox>()
@@ -127,7 +141,10 @@ object Wire {
         ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 if (wantOnline) goOnline()
+                // The old one often goes a moment later, or half a minute after Wi-Fi has taken over.
+                for (after in longArrayOf(0, 3_000, 40_000)) main.postDelayed({ dropDeadDirectory() }, after)
             }
+            override fun onLost(network: Network) { main.post { dropDeadDirectory() } }
             // Android cuts the network of apps behind other apps; coming back is not a new network.
             override fun onBlockedStatusChanged(network: Network, blocked: Boolean) { if (!blocked && wantOnline) goOnline() }
         })
@@ -162,14 +179,27 @@ object Wire {
     }
 
     fun signOut() {
+        Calls.signedOut()
         wantOnline = false
         disconnect()
         store.signOut()
-        outbox.clear(); lastAsk.clear(); dropped.clear()
+        outbox.clear(); lastAsk.clear(); dropped.clear(); asks.clear()
         ui { me = null; chats.clear(); friends.clear(); groups.clear() }
     }
 
     // ===================================================================== directory
+    /**
+     * A connection belongs to the network it was made on. When that one is gone Android mostly closes it, but not always, and then
+     * it looks alive for minutes while nothing gets through.
+     */
+    private fun dropDeadDirectory() {
+        val made = dirNetwork ?: return
+        if (dir != null && ctx.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(made) == null) {
+            Log.i(TAG, "directory: its network is gone"); dirNetwork = null
+            val d = dir; pool.execute { d?.close() }
+        }
+    }
+
     /** Connect now, also when a failed attempt is sitting out its retry delay. */
     fun goOnline() {
         wantOnline = true
@@ -185,12 +215,13 @@ object Wire {
         try {
             while (wantOnline && dir == null) {
                 try {
+                    val network = ctx.getSystemService(ConnectivityManager::class.java).activeNetwork
                     val (tls, key, ready) = DirectoryLogin.connect(id, store.host, store.port, store.pins)
-                    dir = tls; dirKey = key
+                    dirNetwork = network; dir = tls; dirKey = key
                     Rtc.configureTurn(ready.optJSONObject("turn"))
                     p2p?.close()
                     p2p = P2PConnector(id.name, { send(it) }, ::p2pAllowed) { name, s -> pool.execute { p2pReady(name, s) } }
-                    ui { online = true; status = "online"; serverVersion = ready.optString("version"); dropInterrupted() }
+                    ui { online = true; status = "online"; serverVersion = ready.optString("version"); dropInterrupted(); Calls.online() }
                     Thread({ serverLoop(tls) }, "wire-directory").start()
                     send(JSONObject().put("type", "preferences").put("dnd", store.dnd).put("allow_group_invites", store.groupInvites))
                     send(JSONObject().put("type", "friends_list"))
@@ -216,11 +247,13 @@ object Wire {
     fun disconnect() {
         dir?.close(); dir = null
         p2p?.close(); p2p = null
-        links.values.forEach { it.close() }; links.clear()
+        links.values.forEach { it.close() }
+        links.keys.toList().forEach { n -> links.remove(n); rooms.remove(n); Calls.linkDown(n) }
         ui { online = false; status = "offline"; chats.values.forEach { it.link = LinkState.NONE } }
     }
 
-    fun reconnect() { disconnect(); goOnline() }
+    /** To another server; what was asked on the old one does not count there. */
+    fun reconnect() { disconnect(); asks.clear(); goOnline() }
 
     private val writer = Executors.newSingleThreadExecutor()
 
@@ -243,6 +276,7 @@ object Wire {
         }
         if (dir === tls) {
             dir = null
+            asks.directoryLost()
             // A request the server never answered would otherwise block asking again after the reconnect.
             ui { online = false; status = "offline"; chats.values.filter { it.link == LinkState.ASKING }.forEach { it.link = LinkState.NONE } }
             if (wantOnline) pool.execute { Thread.sleep(1500); connect() }
@@ -272,19 +306,28 @@ object Wire {
             "request" -> {
                 val name = p.getString("from")
                 verifyDirectoryPeer(name, p.getString("public"), p.optString("sign_public"), p.optString("identity_signature"))
-                val auto = store.autoAccept && friends.any { it.name.equals(name, true) }
-                if (auto || chatFor(dmKey(name)).link == LinkState.ASKING) send(JSONObject().put("type", "accept").put("from", name))
-                else ui { chatRequests.removeAll { it.name.equals(name, true) }; chatRequests.add(ChatRequest(name, p)) }
+                ui {
+                    val auto = store.autoAccept && friends.any { it.name.equals(name, true) }
+                    // The desktops take a call only in a chat, so whoever is in our call gets one.
+                    if (auto || asks.wanted(name) || Calls.includes(name)) acceptChat(ChatRequest(name, p))
+                    else { chatRequests.removeAll { it.name.equals(name, true) }; chatRequests.add(ChatRequest(name, p)) }
+                }
             }
-            "waiting" -> {}
+            "waiting" -> asks.waiting(p.optString("to"))
             "accepted" -> {
                 val name = p.getString("name")
+                if (!asks.agreed(name)) {
+                    if (name.lowercase() !in rooms) ui { notice = "Ignored a chat with $name: you did not ask for it." }
+                    return
+                }
+                ui { chatRequests.removeAll { it.name.equals(name, true) } }
                 pool.execute { openRoom(name, p.getString("public"), p.getString("sign_public"), p.getString("identity_signature")) }
             }
             "p2p_signal" -> p.optString("from").takeIf { it.isNotEmpty() }?.let { p2p?.handleSignal(it, p) }
             "group_list" -> {
                 val list = p.optJSONArray("groups") ?: JSONArray()
-                ui { for (i in 0 until list.length()) { val g = list.getJSONObject(i); groups[g.getString("name").lowercase()] = g; chatFor("group:" + g.getString("name")) } }
+                ui { for (i in 0 until list.length()) { val g = list.getJSONObject(i); groups[g.getString("name").lowercase()] = g; chatFor("group:" + g.getString("name")) }
+                    val waiting = groupsWanted.toList(); groupsWanted.clear(); waiting.forEach { it() } }
             }
             "group_left", "group_kicked" -> ui {
                 val g = p.optString("group").lowercase(); groups.remove(g)
@@ -293,9 +336,10 @@ object Wire {
             "group_invite" -> ui { groupInvites.removeAll { it.group.equals(p.optString("group"), true) }; groupInvites.add(GroupInvite(p.optString("group"), p.optString("from"))) }
             "error" -> {
                 val msg = p.optString("message", "error")
+                asks.error(msg)
                 ui {
                     notice = msg.replaceFirstChar { it.uppercase() }
-                    if (msg.contains("offline")) chats.values.filter { it.link == LinkState.ASKING }.forEach { it.link = LinkState.NONE }
+                    if (msg.contains("offline")) chats.values.filter { it.link == LinkState.ASKING }.forEach { it.link = LinkState.NONE; Calls.unreachable(it.key.substringAfter(':')) }
                 }
             }
             "share_offer", "share_answer", "share_stop", "sync_state", "sync_saved", "identity_backup_saved", "pong", "status", "server_stats" -> {}
@@ -322,6 +366,15 @@ object Wire {
     }
 
     // ===================================================================== P2P links
+    private val groupsWanted = ArrayList<() -> Unit>()
+
+    /** The server does not say when members come online, so ask who is there now. [then] runs in any case. Main thread. */
+    fun refreshGroups(then: () -> Unit = {}) {
+        groupsWanted.add(then)
+        val late = { if (groupsWanted.remove(then)) then() }
+        if (!online || runCatching { send(JSONObject().put("type", "group_list")) }.isFailure) late() else main.postDelayed({ late() }, 2_000)
+    }
+
     private fun groupMember(name: String): JSONObject? {
         for (g in groups.values) { val m = g.optJSONArray("members") ?: continue
             for (i in 0 until m.length()) { val o = m.getJSONObject(i); if (o.optString("name").equals(name, true)) return o } }
@@ -347,7 +400,10 @@ object Wire {
             val session = Handshake.run(id, stream, name, entry.pub)
             verifyPeerIdentity(session.peerName, session.peerPub, session.peerSignPub)
             val link = PeerLink(session.peerName, stream, session)
+            // A link made for a group is no chat, unless there was one that this connection replaces.
+            if (asks.opened(name)) rooms.add(name.lowercase())
             links.put(name.lowercase(), link)?.close()
+            stream.onDatagram = { onDatagram(link, it) }
             stream.onClosed = { onLinkClosed(link) }
             if (stream.closed) { onLinkClosed(link); return }
             expected.remove(name.lowercase(), entry)
@@ -359,11 +415,12 @@ object Wire {
                 if (stream.obs.interrupted) main.postDelayed({ dropInterrupted() }, 8_000)
                 Unit
             }
+            if (stream.offerer && Session.CAP_VOICE in session.caps) stream.openVoice()
             stream.obs.onPath = path
             path()
             Thread({ readLoop(link) }, "wire-peer-$name").start()
             // Loading the chat puts messages from before a restart back in the outbox.
-            ui { chat.link = LinkState.OPEN; loadMessages(chat); flushOutbox(link) }
+            ui { loadMessages(chat); if (name.lowercase() in rooms) { chat.link = LinkState.OPEN; flushOutbox(link) }; Calls.linkUp(link.name) }
         } catch (e: Exception) {
             Log.w(TAG, "p2p with $name refused: ${e.message}")
             stream.close()
@@ -375,7 +432,8 @@ object Wire {
         if (links.remove(link.name.lowercase(), link)) {
             val chat = chats[dmKey(link.name)]
             if (link.stream.obs.interrupted) dropped.add(link.name.lowercase())
-            ui { chat?.link = LinkState.NONE; chat?.interrupted = false; resumeChats() }
+            rooms.remove(link.name.lowercase())
+            ui { chat?.link = LinkState.NONE; chat?.interrupted = false; Calls.linkDown(link.name); resumeChats() }
             shareOffers.entries.filter { it.value.first.equals(link.name, true) }.forEach { (id, _) ->
                 shareOffers.remove(id)
                 ui { chat?.let { endShareLines(it, id, "${link.name}'s screen share ended (connection lost).") }; ShareSession.stopped(id) }
@@ -390,14 +448,20 @@ object Wire {
         try {
             val pubB = verifyDirectoryPeer(name, pub, signPub, sig)
             val link = links[name.lowercase()]
-            if (link != null && link.alive) { ui { chat.link = LinkState.OPEN }; return }
+            if (link != null && link.alive && !link.stream.obs.interrupted) {
+                rooms.add(name.lowercase())
+                // They may have dropped this connection already and make a new one; that is then the chat as well.
+                val again = expect(name, pubB)
+                main.postDelayed({ expected.remove(name.lowercase(), again); asks.opened(name) }, P2P_CONNECT_SECONDS * 1000L)
+                ui { chat.link = LinkState.OPEN; loadMessages(chat); flushOutbox(link) }; return
+            }
             ui { chat.link = LinkState.CONNECTING }
             val e = expect(name, pubB)
             val c = p2p ?: return
             if (c.offersTo(name)) pool.execute { dial(name) }
             if (!e.event.await(P2P_CONNECT_SECONDS, TimeUnit.SECONDS)) {
-                expected.remove(name.lowercase(), e)
-                ui { if (chat.link != LinkState.OPEN) { chat.link = LinkState.NONE; notice = "Could not reach $name peer-to-peer." } }
+                expected.remove(name.lowercase(), e); asks.failed(name)
+                ui { if (chat.link != LinkState.OPEN) { chat.link = LinkState.NONE; notice = "Could not reach $name peer-to-peer."; Calls.retry(name) } }
             }
         } catch (ex: Exception) {
             ui { chat.link = LinkState.NONE; notice = ex.message }
@@ -490,7 +554,9 @@ object Wire {
 
     private fun add(chat: Chat, msg: Msg) = ui {
         loadMessages(chat)
-        if (chat.messages.none { it.id == msg.id }) chat.messages.add(msg)
+        // Sent once more after a reconnect: they had not heard that it is here.
+        if (chat.messages.any { it.id == msg.id }) return@ui
+        chat.messages.add(msg)
         chat.lastActivity = msg.time
         if (!msg.mine && visibleChat != chat.key) chat.unread++
         if (!msg.mine && !msg.system) Notify.message(chat, msg)
@@ -501,17 +567,24 @@ object Wire {
 
     fun openDirect(name: String) {
         val chat = chatFor(dmKey(name), name)
-        if (links[name.lowercase()]?.alive == true) { chat.link = LinkState.OPEN; return }
+        if (linkOpen(chat)) { chat.link = LinkState.OPEN; return }
         if (chat.link == LinkState.ASKING || chat.link == LinkState.CONNECTING) return
         lastAsk[name.lowercase()] = System.currentTimeMillis()
-        if (trySend(JSONObject().put("type", "open").put("to", name))) chat.link = LinkState.ASKING
+        if (ask(name)) chat.link = LinkState.ASKING
     }
 
+    /** Asks somebody for a chat; only then can one open. */
+    private fun ask(name: String): Boolean { asks.open(name); return trySend(JSONObject().put("type", "open").put("to", name)).also { if (!it) asks.directoryLost() } }
+
     fun acceptChat(req: ChatRequest) {
-        chatRequests.remove(req)
-        chatFor(dmKey(req.name), req.name).link = LinkState.CONNECTING
+        chatRequests.removeAll { it.name.equals(req.name, true) }
+        chatFor(dmKey(req.name), req.name).let { if (it.link != LinkState.OPEN) it.link = LinkState.CONNECTING }
+        asks.accept(req.name)
         trySend(JSONObject().put("type", "accept").put("from", req.name))
     }
+
+    /** Somebody whose call was answered may chat as well. Main thread. */
+    fun acceptWaiting(name: String) { chatRequests.firstOrNull { it.name.equals(name, true) }?.let(::acceptChat) }
 
     fun sendText(chat: Chat, text: String) {
         val body = text.trim()
@@ -528,7 +601,7 @@ object Wire {
             val peer = chat.key.substringAfter(':')
             box(peer).add(id, body)
             val link = links[peer]
-            if (link?.alive == true) { flushOutbox(link); return }
+            if (link != null && linkOpen(chat)) { flushOutbox(link); return }
             // Held until the channel opens; the directory has no offline queue, so nothing leaves the phone before then.
             if (!online) notice = "You're offline. The message sends when you're both back."
             else if (chat.link == LinkState.NONE) { openDirect(peer); notice = "Asking ${chat.title} to connect; the message sends once they accept." }
@@ -578,7 +651,7 @@ object Wire {
         return WireCrypto.safetyNumber(id.xPub, id.edPub, pub, sign) to WireCrypto.fingerprint(pub)
     }
 
-    fun linkOpen(chat: Chat) = links[chat.key.substringAfter(':')]?.alive == true
+    fun linkOpen(chat: Chat) = chat.key.substringAfter(':').let { it in rooms && links[it]?.alive == true }
 
     // ===================================================================== incoming packets
     private fun readLoop(link: PeerLink) {
@@ -595,8 +668,46 @@ object Wire {
         link.close(); onLinkClosed(link)
     }
 
+    /** The voice channel carries nothing but sound. */
+    private fun onDatagram(link: PeerLink, data: ByteArray) {
+        try {
+            val p = JSONObject(String(data))
+            if (p.optString("type") == "audio" && link.session.acceptNonce(p.opt("nonce"))) Calls.sound(link.name, link.session.open(p, Session.AAD_AUDIO))
+        } catch (e: Exception) { Log.w(TAG, "drop voice packet from ${link.name}: $e") }
+    }
+
+    private val signals = Executors.newSingleThreadExecutor()
+
+    /** Call signals leave in order. */
+    fun voiceSignal(peer: String, signal: Signal) {
+        val link = links[peer.lowercase()] ?: return
+        signals.execute { try { link.send(link.session.voice(signal.frame())) } catch (e: Exception) { Log.w(TAG, "call signal to $peer: ${e.message}") } }
+    }
+    fun voiceSound(peer: String, piece: ByteArray) { links[peer.lowercase()]?.takeIf { it.alive }?.audio(piece) }
+    fun linked(peer: String) = links[peer.lowercase()]?.alive == true
+
+    /** A direct connection for a call, and the agreement to chat that the desktop wants for it. Main thread. */
+    fun connectForCall(peer: String) {
+        val member = groupMember(peer)
+        if (links[peer.lowercase()]?.alive == true) {
+            if (!roomFor(peer)) ask(member?.optString("name") ?: peer)
+            return
+        }
+        if (!online) return // Calls.online() asks again
+        if (member == null) { openDirect(friends.firstOrNull { it.name.equals(peer, true) }?.name ?: peer); return }
+        pool.execute {
+            try {
+                // Ask for the chat first: a desktop that has just started does not know its groups yet and lets nobody
+                // connect on their account, but it does show this request.
+                if (!roomFor(peer)) ask(member.getString("name"))
+                ensureLink(member)
+            } catch (e: Exception) { Log.w(TAG, "call to $peer: ${e.message}"); ui { Calls.retry(peer) } }
+        }
+    }
+
     private fun onPeer(link: PeerLink, p: JSONObject) {
         val s = link.session
+        if (p.optString("type") == "audio") { Calls.sound(link.name, s.open(p, Session.AAD_AUDIO)); return }
         val chat = chatFor(dmKey(link.name), link.name)
         when (p.optString("type")) {
             "msg" -> {
@@ -612,13 +723,7 @@ object Wire {
             "image" -> onImage(link, chat, JSONObject(String(s.open(p, Session.AAD_IMAGE))))
             "file_relay" -> onFileFrame(link, JSONObject(String(s.open(p, Session.AAD_FILE))))
             "file_bin" -> { val (head, data) = s.openFileBin(p.get("blob") as ByteArray); if (head.optString("kind") == "chunk") onFileFrame(link, head, data) }
-            "voice" -> {
-                val f = JSONObject(String(s.open(p, Session.AAD_VOICE)))
-                VoiceCalls.answer(f)?.let {
-                    link.send(s.voice(it))
-                    system(chat, "${link.name} tried to call you. Voice calls are not supported in the Android app yet, so the call was turned down.")
-                }
-            }
+            "voice" -> Signal.read(JSONObject(String(s.open(p, Session.AAD_VOICE))))?.let { Calls.received(link.name, it) }
         }
     }
 
@@ -741,7 +846,7 @@ object Wire {
     private fun awaitLink(chat: Chat, peer: String, att: Attachment): PeerLink {
         val until = System.currentTimeMillis() + 60_000
         while (true) {
-            links[peer]?.takeIf { it.alive && !it.stream.obs.interrupted }?.let { ui { att.detail = "Waiting for them to accept" }; return it }
+            links[peer]?.takeIf { peer in rooms && it.alive && !it.stream.obs.interrupted }?.let { ui { att.detail = "Waiting for them to accept" }; return it }
             if (System.currentTimeMillis() > until) throw IOException("Not connected to ${chat.title}, so the file was not sent.")
             ui {
                 att.detail = "Waiting for the connection"

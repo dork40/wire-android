@@ -8,3 +8,5 @@ keystore.properties
 .idea/
 *.iml
 __pycache__/
+.cxx/
+.kotlin/
