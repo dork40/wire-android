@@ -121,4 +121,20 @@ class VoiceEngineTest {
         repeat(200) { e.hear(ShortArray(FRAME)) }
         assertEquals(0, sent)
     }
+
+    /** What a Pixel's microphone gives while both talk on the loudspeaker: loud words, then quieter ones, and hardly a real pause. */
+    @Test fun `a quieter word after loud ones is still speech`() {
+        val d = SpeechDetector()
+        repeat(100) { d.speech(-70.0) }
+        repeat(20) { repeat(25) { d.speech(-28.0) }; repeat(10) { d.speech(-60.0) } }
+        repeat(30) { d.speech(-60.0) }
+        assertTrue((1..20).all { d.speech(-51.0) })
+    }
+
+    @Test fun `steady noise and a quiet room are not speech for long`() {
+        val d = SpeechDetector()
+        assertTrue((1..500).none { d.speech(-68.0) })
+        repeat(200) { d.speech(-45.0) } // a fan starts
+        assertTrue((1..500).none { d.speech(-45.0 + it % 3) })
+    }
 }

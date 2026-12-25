@@ -7,22 +7,29 @@ import kotlin.math.max
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
-/** Tells speech from background noise by how far it stands out (Vad in wire_voice.py). */
+/**
+ * Tells speech from background noise by how far it stands out. The desktop's rule (Vad in wire_voice.py) lets its idea of the
+ * background rise while somebody speaks; on a phone, where the echo filter turns the near voice down while both talk, that
+ * cut one loud piece in seven. So here the background is what the quiet tenth of the last three seconds was.
+ */
 class SpeechDetector {
-    private var noise = -60.0
+    private val last = DoubleArray(150)
+    private var count = 0
     private var hold = 0
 
-    fun speech(sound: ShortArray): Boolean {
-        val level = levelDb(sound)
-        // Down at once, up slowly, and slower still while someone speaks.
-        noise = if (level < noise) level else noise + (if (hold > 0) 0.01 else 0.05) * (level - noise)
-        if (level > noise + 9 && level > -55) hold = HOLD + 1 else if (hold > 0) hold--
+    fun speech(sound: ShortArray): Boolean = speech(levelDb(sound))
+
+    fun speech(level: Double): Boolean {
+        last[count++ % last.size] = level
+        val have = minOf(count, last.size)
+        val noise = if (have > 25) maxOf(-75.0, last.copyOf(have).apply { sort() }[have / 10]) else -60.0
+        if (level > noise + 6 && level > -60) hold = HOLD + 1 else if (hold > 0) hold--
         return hold > 0
     }
 
     companion object {
-        /** 300 ms, so that ends of words and short pauses are not cut off. */
-        private const val HOLD = 15
+        /** Half a second, so that ends of words and short pauses are not cut off. */
+        private const val HOLD = 25
         /** 0 dB is a full-scale square wave. */
         fun levelDb(sound: ShortArray): Double {
             var sum = 0.0
