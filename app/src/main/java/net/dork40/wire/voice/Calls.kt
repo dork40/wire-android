@@ -186,6 +186,7 @@ object Calls : CallBook.Out {
     private val ticker = object : Runnable { override fun run() {
         book.tick()
         hold()
+        if (book.active) engine?.second()?.forEach { Log.d(TAG, it) }
         if (book.active && ++ticks % 2 == 0) engine?.let { e ->
             val stats = e.stats()
             for (s in stats) {

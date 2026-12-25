@@ -95,6 +95,10 @@ class VoiceEngine(private val send: (String, ByteArray) -> Unit) {
     class Stats(val name: String, val received: Long, val loss: Double, val jitterMs: Double, val bufferMs: Double, val repaired: Long,
                 val concealed: Long, val dropped: Long, val late: Long, val roundTripMs: Double?, val levelDb: Double, val speaking: Boolean)
 
+    /** One short line per partner, for the log of every second. */
+    fun second(): List<String> = synchronized(voices) { voices.values.map { v ->
+        "round trip ${v.roundTrip?.toInt()} ms, hole ${v.jitter.longestHole()} ms, buffer ${v.jitter.target * 20} ms, waiting ${v.jitter.depth}, received ${v.jitter.received}, lost ${v.jitter.lost}, late ${v.jitter.late}, dropped ${v.jitter.dropped}, sent $sentPackets" } }
+
     private val voices = LinkedHashMap<String, Voice>() // guarded by itself, decoders too
     private val micLock = Any()
     private var encoder = Opus.encoder(5).also { check(it != 0L) { "no Opus encoder" } }

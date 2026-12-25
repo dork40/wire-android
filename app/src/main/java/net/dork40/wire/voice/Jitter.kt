@@ -41,6 +41,10 @@ class Jitter {
     var concealed = 0L; private set
     var dropped = 0L; private set
     val depth get() = packets.size
+    private var hole = 0
+    private var longest = 0
+    /** The longest hole in the middle of speech since the last question, in milliseconds. For the log. */
+    fun longestHole(): Int { val l = maxOf(longest, hole); longest = 0; return l * 20 }
 
     /** [now] in milliseconds. */
     fun push(p: VoicePacket, now: Double) {
@@ -81,7 +85,11 @@ class Jitter {
     }
 
     /** Call it every 20 ms. */
-    fun pop(): Play {
+    fun pop(): Play = next().also {
+        if (received == 0L || ended || background || it is Play.Opus || it is Play.Repair) { longest = maxOf(longest, hole); hole = 0 } else hole++
+    }
+
+    private fun next(): Play {
         var at = next ?: begin() ?: return Play.Silence
         // Too much waits: after a stall, or because their clock is faster. One frame less per tick is hardly heard.
         tooDeep = if (packets.size > target) tooDeep + 1 else 0
