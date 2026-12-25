@@ -15,6 +15,7 @@ class CallViewTest {
         assertEquals("1:05 · muted", view(one(Phase.TALKING), startedAt = 1000, muted = true).state(66_000))
         assertEquals("Reconnecting…", view(one(Phase.TALKING, interrupted = true), startedAt = 1000).state(66_000))
         assertEquals("Reconnecting…", view(one(Phase.RECONNECTING), startedAt = 1000).state(66_000))
+        assertEquals("Connected again, ringing anna…", view(CallView.Person("anna", Phase.RECONNECTING, false, false, askedAgain = true), startedAt = 1000).state(66_000))
         assertEquals("On hold: phone call", view(one(Phase.TALKING), startedAt = 1000, held = true).state(66_000))
         assertEquals("Call ended", CallView(ended = "Call ended").state(0))
     }

@@ -28,6 +28,8 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
         var talkedFrom: Long? = null
         /** The other side has the lower name and calls first; we call only when that does not happen. */
         var offerAt: Long? = null
+        /** Connected again after a break, and asked once more: a desktop has forgotten the call by then, somebody has to answer there. */
+        var askedAgain = false
     }
     class Offer(val opus: Boolean, val mesh: Boolean, val at: Long)
 
@@ -59,6 +61,7 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
         val leg = legs[name] ?: return
         leg.offerAt = null
         if (leg.phase == Phase.CONNECTING) leg.phase = Phase.CALLING
+        leg.askedAgain = leg.phase == Phase.RECONNECTING
         val others = legs.any { (n, l) -> n != name && l.phase == Phase.TALKING }
         out.signal(name, Signal.Offer(mesh = leg.mesh || (leg.phase == Phase.RECONNECTING && others)))
     }
@@ -89,6 +92,7 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
     fun linkDown(name: String) {
         if (offers.remove(name) != null) out.line(name, MISSED)
         val leg = legs[name] ?: return
+        leg.askedAgain = false
         when (leg.phase) {
             Phase.TALKING -> { out.leave(name); leg.phase = Phase.RECONNECTING; leg.since = now(); out.connect(name) }
             Phase.CALLING -> { leg.phase = Phase.CONNECTING; out.connect(name) }
@@ -145,7 +149,7 @@ class CallBook(private val me: () -> String, private val now: () -> Long, privat
     private fun talk(name: String, opus: Boolean) {
         val leg = legs.getOrPut(name) { Leg(Phase.TALKING, now(), false) }
         if (leg.phase == Phase.TALKING && leg.talkedFrom != null) out.leave(name) // they start over
-        leg.phase = Phase.TALKING; leg.offerAt = null
+        leg.phase = Phase.TALKING; leg.offerAt = null; leg.askedAgain = false
         if (leg.talkedFrom == null) leg.talkedFrom = now()
         if (startedAt == null) startedAt = now()
         out.join(name, opus)

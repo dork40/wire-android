@@ -141,7 +141,7 @@ fun CallScreen(back: () -> Unit, answer: (String) -> Unit) {
                         Text(p.name, style = T.body, modifier = Modifier.weight(1f))
                         Text(when {
                             p.phase == Phase.CONNECTING -> "connecting…"
-                            p.phase == Phase.CALLING -> "ringing…"
+                            p.phase == Phase.CALLING || p.askedAgain -> "ringing…"
                             p.phase == Phase.RECONNECTING || p.interrupted -> "reconnecting…"
                             p.speaking -> "speaking"
                             else -> "connected"

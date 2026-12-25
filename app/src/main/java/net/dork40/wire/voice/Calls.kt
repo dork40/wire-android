@@ -31,7 +31,7 @@ data class CallView(
     val group: String? = null, val muted: Boolean = false, val deafened: Boolean = false, val held: Boolean = false, val silenced: Boolean = false,
     val output: Output? = null, val outputs: List<Output> = emptyList(),
 ) {
-    data class Person(val name: String, val phase: Phase, val interrupted: Boolean, val speaking: Boolean)
+    data class Person(val name: String, val phase: Phase, val interrupted: Boolean, val speaking: Boolean, val askedAgain: Boolean = false)
     val active get() = people.isNotEmpty()
     /** There is a choice between the loudspeaker and something at or in the ear. */
     val hasSpeaker get() = Output.SPEAKER in outputs && outputs.size > 1
@@ -44,6 +44,7 @@ data class CallView(
         !active -> ended ?: ""
         held -> "On hold: phone call"
         startedAt != null && talking -> callTime((now - startedAt) / 1000) + if (muted || deafened) " · muted" else ""
+        people.any { it.askedAgain } -> "Connected again, ringing ${people.first { it.askedAgain }.name}…"
         people.any { it.phase == Phase.RECONNECTING || it.phase == Phase.TALKING } -> "Reconnecting…"
         people.any { it.phase == Phase.CALLING } -> "Ringing…"
         else -> "Connecting…"
@@ -177,7 +178,7 @@ object Calls : CallBook.Out {
         if (book.active) endedAt = 0 else if (book.ended != null && endedAt == 0L) endedAt = SystemClock.elapsedRealtime()
         val fresh = endedAt != 0L && SystemClock.elapsedRealtime() - endedAt < 6000
         view = CallView(
-            book.legs.map { (n, l) -> CallView.Person(shown(n), l.phase, Wire.chats[Wire.dmKey(n)]?.interrupted == true, n in speaking) },
+            book.legs.map { (n, l) -> CallView.Person(shown(n), l.phase, Wire.chats[Wire.dmKey(n)]?.interrupted == true, n in speaking, l.askedAgain) },
             book.offers.keys.toList(), book.startedAt, book.ended?.takeIf { fresh }?.let { e -> names.entries.firstOrNull { e.contains(it.key) }?.let { e.replace(it.key, it.value) } ?: e },
             group?.let { Wire.chats[it]?.title }, muted, deafened, held, cardOpen && !muted && !deafened && (card?.silenced == true || engine?.watch?.dead == true), output, there())
     }
