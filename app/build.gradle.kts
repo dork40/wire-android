@@ -44,11 +44,7 @@ android {
         versionName = "1.1.0-test2"
     }
 
-    // GitHub's code scanning brings another NDK 27 and cannot fetch this one.
-    ndkVersion = "27.0.12077973".let { mine ->
-        val there = File(System.getenv("ANDROID_HOME") ?: "", "ndk").list().orEmpty().filter { it.startsWith("27.") }
-        if (mine in there) mine else there.maxOrNull() ?: mine
-    }
+    ndkVersion = "27.0.12077973"
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     defaultConfig { externalNativeBuild { cmake { targets("wireopus"); cFlags("-O3") } } }
 
