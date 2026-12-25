@@ -24,6 +24,8 @@ object Sounds {
     private val gate = PingGate()
     private val main = Handler(Looper.getMainLooper())
     private var sample: MediaPlayer? = null
+    /** Held until it is over: a player nobody refers to is cleaned up in the middle of its sound. */
+    private var ping: MediaPlayer? = null
 
     // By name: Android keeps the address in the notification channel, and numbers change with every version.
     private fun own(ctx: Context, name: Int): Uri = Uri.parse("android.resource://${ctx.packageName}/raw/${ctx.resources.getResourceEntryName(name)}")
@@ -72,7 +74,7 @@ object Sounds {
         val quiet = ctx.getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL ||
             nm.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL || channel.importance < NotificationManager.IMPORTANCE_DEFAULT
         if (quiet || !mayPing()) return
-        channel.sound?.let { play(ctx, it, asPing) { p -> p.release() } }
+        channel.sound?.let { ping?.release(); ping = play(ctx, it, asPing) { p -> p.release(); if (ping === p) ping = null } }
     }
 
     /**

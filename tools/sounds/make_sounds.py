@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 RATE = 48000
+RING = 0.4      # ringtones 8 dB below full: a ring goes on for a while, a ping is over at once
 NAMES = {n: i for i, n in enumerate("C C# D D# E F F# G G# A A# B".split())}
 
 
@@ -122,7 +123,7 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     for name, make in (("ring_morse", morse), ("ring_tightrope", tightrope), ("ring_evening", evening),
                        ("ping_w", ping_w), ("ping_two", ping_two), ("ping_one", ping_one)):
-        sound = make()
+        sound = make() * (RING if name.startswith("ring") else 1)
         with wave.open(str(folder / f"{name}.wav"), "wb") as w:
             w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE)
             w.writeframes((sound.T * 32767).astype("<i2").tobytes())
