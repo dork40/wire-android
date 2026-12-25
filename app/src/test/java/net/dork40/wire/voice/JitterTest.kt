@@ -73,4 +73,19 @@ class JitterTest {
         for (n in 70_000 until 70_200) { jitter.push(packet(n), n * 20.0); if (jitter.pop() is Play.Opus) heard++ }
         assertTrue("$heard", heard > 150)
     }
+
+    /** Seen on a Pixel at -112 dBm: everything stands still for 0.35 s and then comes at once, every second. */
+    @Test fun mobileDataInBurstsIsPlayedWithoutHolesAfterAWhile() {
+        val j = Jitter(); var holes = 0; val held = ArrayDeque<VoicePacket>()
+        for (i in 0 until 1000) {
+            held.addLast(VoicePacket(i and 0xffff, i.toLong(), VoicePacket.SPEECH, ByteArray(40)))
+            if (i % 50 >= 18) while (held.isNotEmpty()) j.push(held.removeFirst(), i * 20.0)
+            val p = j.pop()
+            if (i > 300 && (p is Play.Conceal || p is Play.Silence)) holes++
+        }
+        assertTrue("$holes pieces missing", holes <= 5)
+        // And it gets short again on a good line.
+        for (i in 1000 until 2000) { j.push(VoicePacket(i and 0xffff, i.toLong(), VoicePacket.SPEECH, ByteArray(40)), i * 20.0); j.pop() }
+        assertTrue("${j.depth} waiting", j.depth <= 3)
+    }
 }

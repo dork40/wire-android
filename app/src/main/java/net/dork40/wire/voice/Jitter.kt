@@ -107,7 +107,7 @@ class Jitter {
         }
         missing++
         if (packets.isEmpty()) {
-            if (ended || missing > LONGEST) { next = null; return Play.Silence }
+            if (ended || missing > GIVE_UP) { next = null; return Play.Silence }
             // Nothing newer is here, so it is late and not lost. Wait for it: from now on there is one frame more.
             if (!background) { next = at; concealed++ }
             return Play.Conceal
@@ -130,8 +130,14 @@ class Jitter {
     fun lossPercent(): Double = if (received + lost == 0L) 0.0 else 100.0 * lost / (received + lost)
 
     private companion object {
-        const val LONGEST = 10
-        const val ROOM = 24
+        /**
+         * The desktops stop at 10. Mobile data with little signal holds sound back for 0.3 to 0.5 s again and again; with 10 each of
+         * those was a hole. It only gets this long while the line is like that.
+         */
+        const val LONGEST = 20
+        const val ROOM = 40
+        /** After this many missing pieces: silence, and begin anew. */
+        const val GIVE_UP = 10
         const val MEMORY_MS = 4000.0
         const val MOST_DELAYS = 1000
         /** Opus sends this little when it only describes the background noise, and then mostly nothing. */
