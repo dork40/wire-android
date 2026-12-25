@@ -48,7 +48,7 @@ class OutputsTest {
     @Test fun `it rings on the loudspeaker whatever else is there`() {
         val types = listOf(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
             AudioDeviceInfo.TYPE_WIRED_HEADSET, 24 /* the quieter "safe" profile of the loudspeaker */, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-        assertEquals(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, Ringer.speaker(types) { it })
-        assertEquals(null, Ringer.speaker(types - AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { it })
+        assertEquals(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, Outputs.loudspeaker(types) { it })
+        assertEquals(null, Outputs.loudspeaker(types - AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { it })
     }
 }

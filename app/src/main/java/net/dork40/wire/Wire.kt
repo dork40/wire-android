@@ -519,7 +519,9 @@ object Wire {
 
     private fun add(chat: Chat, msg: Msg) = ui {
         loadMessages(chat)
-        if (chat.messages.none { it.id == msg.id }) chat.messages.add(msg)
+        // Sent once more after a reconnect: they had not heard that it is here.
+        if (chat.messages.any { it.id == msg.id }) return@ui
+        chat.messages.add(msg)
         chat.lastActivity = msg.time
         if (!msg.mine && visibleChat != chat.key) chat.unread++
         if (!msg.mine && !msg.system) Notify.message(chat, msg)

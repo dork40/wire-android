@@ -15,6 +15,9 @@ object Outputs {
         else -> null
     }
 
+    /** Where it rings, whatever else is there. */
+    fun <T> loudspeaker(outputs: List<T>, type: (T) -> Int): T? = outputs.firstOrNull { type(it) == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+
     /** What the user picked as long as it is there, else what is worn, else the ear. */
     fun choose(there: Set<Output>, wish: Output?): Output? =
         wish?.takeIf { it in there } ?: listOf(Output.BLUETOOTH, Output.WIRED, Output.EARPIECE, Output.SPEAKER).firstOrNull { it in there }

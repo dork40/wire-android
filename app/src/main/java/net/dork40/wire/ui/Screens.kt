@@ -306,6 +306,9 @@ fun SettingsScreen(back: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var serverSheet by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
+    var sounds by remember { mutableStateOf<String?>(null) }
+    var shownSounds by remember { mutableStateOf("") }
+    sounds?.let { shownSounds = it } // the title stays while the sheet slides away
     var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val s = Wire.store
     val me = Wire.me
@@ -332,13 +335,11 @@ fun SettingsScreen(back: () -> Unit) {
                 SettingRow("Allow group invites", "When off, nobody can invite you to a group.", { Toggle(s.groupInvites) { s.groupInvites = it; Wire.syncPreferences(); tick++ } })
                 SettingRow("Do not disturb", "Friends see you as busy, and notifications stay quiet.", { Toggle(s.dnd) { s.dnd = it; Wire.syncPreferences(); tick++ } })
                 SettingRow("Hide from screenshots", "Blocks screenshots and the recent-apps preview.", { Toggle(s.secureScreen) { s.secureScreen = it; tick++; (ctx as? android.app.Activity)?.recreate() } })
-                if (net.dork40.wire.Sounds.any) {
-                    SectionLabel("Sounds")
-                    SettingRow("Ringtone and message sound", if (s.wireSounds) "wire's own sounds, at the phone's ring and notification volume." else "The sounds set in Android.",
-                        { Text(if (s.wireSounds) "wire" else "Phone", style = T.small) }) { s.wireSounds = !s.wireSounds; tick++ }
-                }
+                SectionLabel("Sounds")
+                SettingRow("Ringtone", if (s.wireRing) "wire's own: W-I-R-E in Morse code." else "The ringtone set in Android.", { Text("Change", style = T.small) }) { sounds = "Ringtone" }
+                SettingRow("New message", if (s.wirePing) "wire's own: one W in Morse code." else "The notification sound set in Android.", { Text("Change", style = T.small) }) { sounds = "New message" }
                 SectionLabel("Background")
-                SettingRow("Stay online", "Keeps a quiet notification so messages arrive while the app is closed. Off by default.",
+                SettingRow("Stay online", "Keeps a quiet notification so calls and messages arrive while the app is closed. Off by default.",
                     { Toggle(s.stayOnline) { s.stayOnline = it; net.dork40.wire.OnlineService.sync(ctx); tick++ } })
                 SectionLabel("About")
                 SettingRow("wire for Android ${net.dork40.wire.BuildConfig.VERSION_NAME}", "Talks to wire 1.6 desktop clients. No analytics, no ads, no message storage on the server.")
@@ -348,6 +349,19 @@ fun SettingsScreen(back: () -> Unit) {
             }
         }
         ServerSheet(serverSheet) { serverSheet = false; tick++ }
+        Sheet(sounds != null, { sounds = null }) {
+            val ring = shownSounds == "Ringtone"
+            // tick: the check mark follows the choice. The sheet stays open, so that both can be compared.
+            val wire = androidx.compose.runtime.key(tick) { if (ring) s.wireRing else s.wirePing }
+            fun pick(own: Boolean) {
+                if (ring) s.wireRing = own else { s.wirePing = own; net.dork40.wire.Sounds.channel(ctx) }
+                net.dork40.wire.Sounds.sample(ctx, ring, own); tick++
+            }
+            Text(shownSounds, style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            SheetRow("wire", if (wire) "In use" else null) { pick(true) }
+            Hairline(Modifier.padding(horizontal = 20.dp))
+            SheetRow("Phone's own", if (!wire) "In use" else null) { pick(false) }
+        }
         Sheet(confirmOut, { confirmOut = false }) {
             Text("Sign out?", style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             Text("Removes your keys and chat history from this phone. You can sign in again with your password if the server has your backup.",
