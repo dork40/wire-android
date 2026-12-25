@@ -653,8 +653,10 @@ object Wire {
         if (member == null) { openDirect(friends.firstOrNull { it.name.equals(peer, true) }?.name ?: peer); return }
         pool.execute {
             try {
-                ensureLink(member)
+                // Ask for the chat first: a desktop that has just started does not know its groups yet and lets nobody
+                // connect on their account, but it does show this request.
                 if (peer.lowercase() !in rooms) send(JSONObject().put("type", "open").put("to", member.getString("name")))
+                ensureLink(member)
             } catch (e: Exception) { Log.w(TAG, "call to $peer: ${e.message}"); ui { Calls.retry(peer) } }
         }
     }

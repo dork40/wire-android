@@ -41,7 +41,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 103
-        versionName = "1.0.2"
+        versionName = "1.1.0-test1"
     }
 
     ndkVersion = "27.0.12077973"
