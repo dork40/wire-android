@@ -107,6 +107,8 @@ object Wire {
     private val links = ConcurrentHashMap<String, PeerLink>()
     /** Links both sides have agreed to as a chat. The desktop takes calls only there, not on links made for a group. */
     private val rooms = ConcurrentHashMap.newKeySet<String>()
+    private val asks = Asks()
+    private fun roomFor(name: String) = name.lowercase() in rooms || asks.coming(name)
     private class Expected(val pub: ByteArray, val event: CountDownLatch = CountDownLatch(1))
     private val expected = ConcurrentHashMap<String, Expected>()
     private val outbox = ConcurrentHashMap<String, Outbox>()
@@ -177,7 +179,7 @@ object Wire {
         wantOnline = false
         disconnect()
         store.signOut()
-        outbox.clear(); lastAsk.clear(); dropped.clear()
+        outbox.clear(); lastAsk.clear(); dropped.clear(); asks.clear()
         ui { me = null; chats.clear(); friends.clear(); groups.clear() }
     }
 
@@ -233,7 +235,8 @@ object Wire {
         ui { online = false; status = "offline"; chats.values.forEach { it.link = LinkState.NONE } }
     }
 
-    fun reconnect() { disconnect(); goOnline() }
+    /** To another server; what was asked on the old one does not count there. */
+    fun reconnect() { disconnect(); asks.clear(); goOnline() }
 
     private val writer = Executors.newSingleThreadExecutor()
 
@@ -256,6 +259,7 @@ object Wire {
         }
         if (dir === tls) {
             dir = null
+            asks.directoryLost()
             // A request the server never answered would otherwise block asking again after the reconnect.
             ui { online = false; status = "offline"; chats.values.filter { it.link == LinkState.ASKING }.forEach { it.link = LinkState.NONE } }
             if (wantOnline) pool.execute { Thread.sleep(1500); connect() }
@@ -285,16 +289,21 @@ object Wire {
             "request" -> {
                 val name = p.getString("from")
                 verifyDirectoryPeer(name, p.getString("public"), p.optString("sign_public"), p.optString("identity_signature"))
-                val auto = store.autoAccept && friends.any { it.name.equals(name, true) }
-                // Someone we are already connected with through a group only turns that link into a chat.
-                val linked = links[name.lowercase()]?.alive == true && groupMember(name) != null
-                if (auto || linked || chatFor(dmKey(name)).link == LinkState.ASKING) send(JSONObject().put("type", "accept").put("from", name))
-                else ui { chatRequests.removeAll { it.name.equals(name, true) }; chatRequests.add(ChatRequest(name, p)) }
+                ui {
+                    val auto = store.autoAccept && friends.any { it.name.equals(name, true) }
+                    // The desktops take a call only in a chat, so whoever is in our call gets one.
+                    if (auto || asks.wanted(name) || Calls.includes(name)) acceptChat(ChatRequest(name, p))
+                    else { chatRequests.removeAll { it.name.equals(name, true) }; chatRequests.add(ChatRequest(name, p)) }
+                }
             }
-            "waiting" -> {}
+            "waiting" -> asks.waiting(p.optString("to"))
             "accepted" -> {
                 val name = p.getString("name")
-                rooms.add(name.lowercase())
+                if (!asks.agreed(name)) {
+                    if (name.lowercase() !in rooms) ui { notice = "Ignored a chat with $name: you did not ask for it." }
+                    return
+                }
+                ui { chatRequests.removeAll { it.name.equals(name, true) } }
                 pool.execute { openRoom(name, p.getString("public"), p.getString("sign_public"), p.getString("identity_signature")) }
             }
             "p2p_signal" -> p.optString("from").takeIf { it.isNotEmpty() }?.let { p2p?.handleSignal(it, p) }
@@ -310,6 +319,7 @@ object Wire {
             "group_invite" -> ui { groupInvites.removeAll { it.group.equals(p.optString("group"), true) }; groupInvites.add(GroupInvite(p.optString("group"), p.optString("from"))) }
             "error" -> {
                 val msg = p.optString("message", "error")
+                asks.error(msg)
                 ui {
                     notice = msg.replaceFirstChar { it.uppercase() }
                     if (msg.contains("offline")) chats.values.filter { it.link == LinkState.ASKING }.forEach { it.link = LinkState.NONE; Calls.unreachable(it.key.substringAfter(':')) }
@@ -373,6 +383,8 @@ object Wire {
             val session = Handshake.run(id, stream, name, entry.pub)
             verifyPeerIdentity(session.peerName, session.peerPub, session.peerSignPub)
             val link = PeerLink(session.peerName, stream, session)
+            // A link made for a group is no chat, unless there was one that this connection replaces.
+            if (asks.opened(name)) rooms.add(name.lowercase())
             links.put(name.lowercase(), link)?.close()
             stream.onDatagram = { onDatagram(link, it) }
             stream.onClosed = { onLinkClosed(link) }
@@ -391,7 +403,7 @@ object Wire {
             path()
             Thread({ readLoop(link) }, "wire-peer-$name").start()
             // Loading the chat puts messages from before a restart back in the outbox.
-            ui { chat.link = LinkState.OPEN; loadMessages(chat); flushOutbox(link); Calls.linkUp(link.name) }
+            ui { loadMessages(chat); if (name.lowercase() in rooms) { chat.link = LinkState.OPEN; flushOutbox(link) }; Calls.linkUp(link.name) }
         } catch (e: Exception) {
             Log.w(TAG, "p2p with $name refused: ${e.message}")
             stream.close()
@@ -419,13 +431,16 @@ object Wire {
         try {
             val pubB = verifyDirectoryPeer(name, pub, signPub, sig)
             val link = links[name.lowercase()]
-            if (link != null && link.alive) { ui { chat.link = LinkState.OPEN }; return }
+            if (link != null && link.alive && !link.stream.obs.interrupted) {
+                asks.opened(name); rooms.add(name.lowercase())
+                ui { chat.link = LinkState.OPEN; loadMessages(chat); flushOutbox(link) }; return
+            }
             ui { chat.link = LinkState.CONNECTING }
             val e = expect(name, pubB)
             val c = p2p ?: return
             if (c.offersTo(name)) pool.execute { dial(name) }
             if (!e.event.await(P2P_CONNECT_SECONDS, TimeUnit.SECONDS)) {
-                expected.remove(name.lowercase(), e)
+                expected.remove(name.lowercase(), e); asks.failed(name)
                 ui { if (chat.link != LinkState.OPEN) { chat.link = LinkState.NONE; notice = "Could not reach $name peer-to-peer."; Calls.retry(name) } }
             }
         } catch (ex: Exception) {
@@ -532,17 +547,24 @@ object Wire {
 
     fun openDirect(name: String) {
         val chat = chatFor(dmKey(name), name)
-        if (links[name.lowercase()]?.alive == true) { chat.link = LinkState.OPEN; return }
+        if (linkOpen(chat)) { chat.link = LinkState.OPEN; return }
         if (chat.link == LinkState.ASKING || chat.link == LinkState.CONNECTING) return
         lastAsk[name.lowercase()] = System.currentTimeMillis()
-        if (trySend(JSONObject().put("type", "open").put("to", name))) chat.link = LinkState.ASKING
+        if (ask(name)) chat.link = LinkState.ASKING
     }
 
+    /** Asks somebody for a chat; only then can one open. */
+    private fun ask(name: String): Boolean { asks.open(name); return trySend(JSONObject().put("type", "open").put("to", name)).also { if (!it) asks.directoryLost() } }
+
     fun acceptChat(req: ChatRequest) {
-        chatRequests.remove(req)
-        chatFor(dmKey(req.name), req.name).link = LinkState.CONNECTING
+        chatRequests.removeAll { it.name.equals(req.name, true) }
+        chatFor(dmKey(req.name), req.name).let { if (it.link != LinkState.OPEN) it.link = LinkState.CONNECTING }
+        asks.accept(req.name)
         trySend(JSONObject().put("type", "accept").put("from", req.name))
     }
+
+    /** Somebody whose call was answered may chat as well. Main thread. */
+    fun acceptWaiting(name: String) { chatRequests.firstOrNull { it.name.equals(name, true) }?.let(::acceptChat) }
 
     fun sendText(chat: Chat, text: String) {
         val body = text.trim()
@@ -559,7 +581,7 @@ object Wire {
             val peer = chat.key.substringAfter(':')
             box(peer).add(id, body)
             val link = links[peer]
-            if (link?.alive == true) { flushOutbox(link); return }
+            if (link != null && linkOpen(chat)) { flushOutbox(link); return }
             // Held until the channel opens; the directory has no offline queue, so nothing leaves the phone before then.
             if (!online) notice = "You're offline. The message sends when you're both back."
             else if (chat.link == LinkState.NONE) { openDirect(peer); notice = "Asking ${chat.title} to connect; the message sends once they accept." }
@@ -609,7 +631,7 @@ object Wire {
         return WireCrypto.safetyNumber(id.xPub, id.edPub, pub, sign) to WireCrypto.fingerprint(pub)
     }
 
-    fun linkOpen(chat: Chat) = links[chat.key.substringAfter(':')]?.alive == true
+    fun linkOpen(chat: Chat) = chat.key.substringAfter(':').let { it in rooms && links[it]?.alive == true }
 
     // ===================================================================== incoming packets
     private fun readLoop(link: PeerLink) {
@@ -648,7 +670,7 @@ object Wire {
     fun connectForCall(peer: String) {
         val member = groupMember(peer)
         if (links[peer.lowercase()]?.alive == true) {
-            if (peer.lowercase() !in rooms) runCatching { send(JSONObject().put("type", "open").put("to", member?.optString("name") ?: peer)) }
+            if (!roomFor(peer)) ask(member?.optString("name") ?: peer)
             return
         }
         if (!online) return // Calls.online() asks again
@@ -657,7 +679,7 @@ object Wire {
             try {
                 // Ask for the chat first: a desktop that has just started does not know its groups yet and lets nobody
                 // connect on their account, but it does show this request.
-                if (peer.lowercase() !in rooms) send(JSONObject().put("type", "open").put("to", member.getString("name")))
+                if (!roomFor(peer)) ask(member.getString("name"))
                 ensureLink(member)
             } catch (e: Exception) { Log.w(TAG, "call to $peer: ${e.message}"); ui { Calls.retry(peer) } }
         }
@@ -804,7 +826,7 @@ object Wire {
     private fun awaitLink(chat: Chat, peer: String, att: Attachment): PeerLink {
         val until = System.currentTimeMillis() + 60_000
         while (true) {
-            links[peer]?.takeIf { it.alive && !it.stream.obs.interrupted }?.let { ui { att.detail = "Waiting for them to accept" }; return it }
+            links[peer]?.takeIf { peer in rooms && it.alive && !it.stream.obs.interrupted }?.let { ui { att.detail = "Waiting for them to accept" }; return it }
             if (System.currentTimeMillis() > until) throw IOException("Not connected to ${chat.title}, so the file was not sent.")
             ui {
                 att.detail = "Waiting for the connection"

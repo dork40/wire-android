@@ -106,7 +106,9 @@ object Calls : CallBook.Out {
     }
 
     /** Microphone permission as in [start]. */
-    fun answer(name: String) { if (name in book.offers && service()) { book.accept(name); changed() } }
+    fun answer(name: String) { if (name in book.offers && service()) { book.accept(name); changed(); Wire.acceptWaiting(name) } }
+    /** In our call or being brought into it. */
+    fun includes(name: String) = key(name) in book.legs
     fun decline(name: String) { book.decline(name); changed() }
     fun hangUp() { book.hangUp(); changed() }
     fun mute(on: Boolean) { muted = on; if (!on) deafened = false; apply(); changed() }
