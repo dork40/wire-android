@@ -103,6 +103,7 @@ object Wire {
 
     private var dir: TlsStream? = null
     private var dirKey: ByteArray? = null
+    @Volatile private var dirNetwork: Network? = null
     private var p2p: P2PConnector? = null
     private val links = ConcurrentHashMap<String, PeerLink>()
     /** Links both sides have agreed to as a chat. The desktop takes calls only there, not on links made for a group. */
@@ -140,7 +141,10 @@ object Wire {
         ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 if (wantOnline) goOnline()
+                // The old one often goes a moment later, or half a minute after Wi-Fi has taken over.
+                for (after in longArrayOf(0, 3_000, 40_000)) main.postDelayed({ dropDeadDirectory() }, after)
             }
+            override fun onLost(network: Network) { main.post { dropDeadDirectory() } }
             // Android cuts the network of apps behind other apps; coming back is not a new network.
             override fun onBlockedStatusChanged(network: Network, blocked: Boolean) { if (!blocked && wantOnline) goOnline() }
         })
@@ -184,6 +188,18 @@ object Wire {
     }
 
     // ===================================================================== directory
+    /**
+     * A connection belongs to the network it was made on. When that one is gone Android mostly closes it, but not always, and then
+     * it looks alive for minutes while nothing gets through.
+     */
+    private fun dropDeadDirectory() {
+        val made = dirNetwork ?: return
+        if (dir != null && ctx.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(made) == null) {
+            Log.i(TAG, "directory: its network is gone"); dirNetwork = null
+            val d = dir; pool.execute { d?.close() }
+        }
+    }
+
     /** Connect now, also when a failed attempt is sitting out its retry delay. */
     fun goOnline() {
         wantOnline = true
@@ -199,8 +215,9 @@ object Wire {
         try {
             while (wantOnline && dir == null) {
                 try {
+                    val network = ctx.getSystemService(ConnectivityManager::class.java).activeNetwork
                     val (tls, key, ready) = DirectoryLogin.connect(id, store.host, store.port, store.pins)
-                    dir = tls; dirKey = key
+                    dirNetwork = network; dir = tls; dirKey = key
                     Rtc.configureTurn(ready.optJSONObject("turn"))
                     p2p?.close()
                     p2p = P2PConnector(id.name, { send(it) }, ::p2pAllowed) { name, s -> pool.execute { p2pReady(name, s) } }

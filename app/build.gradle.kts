@@ -40,8 +40,8 @@ android {
         applicationId = "net.dork40.wire"
         minSdk = 29
         targetSdk = 35
-        versionCode = 103
-        versionName = "1.1.0-test1"
+        versionCode = 104
+        versionName = "1.1.0-test2"
     }
 
     ndkVersion = "27.0.12077973"
