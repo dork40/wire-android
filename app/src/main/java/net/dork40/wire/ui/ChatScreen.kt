@@ -46,6 +46,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -59,9 +61,10 @@ import net.dork40.wire.Notify
 import net.dork40.wire.ShareSession
 import net.dork40.wire.PhoneShare
 import net.dork40.wire.Wire
+import net.dork40.wire.voice.Calls
 
 @Composable
-fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
+fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat) -> Unit) {
     val ctx = LocalContext.current
     var draft by androidx.compose.runtime.saveable.rememberSaveable(chat.key) { mutableStateOf("") }
     var attachSheet by remember { mutableStateOf(false) }
@@ -77,6 +80,7 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
     DisposableEffect(chat.key) {
         Wire.loadMessages(chat); Wire.visibleChat = chat.key; chat.unread = 0; Notify.clear(chat)
         if (!chat.group && chat.link == LinkState.NONE) Wire.openDirect(peer)
+        if (chat.group) Wire.refreshGroups()
         onDispose { Wire.visibleChat = null }
     }
     LaunchedEffect(chat.key) { while (true) { delay(1000); now = System.currentTimeMillis() } }
@@ -115,6 +119,8 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit) {
         Column(Modifier.fillMaxSize().imePadding()) {
             Header(chat.title.ifEmpty { peer }, sub, left = { Link("‹", color = C.text, modifier = Modifier.padding(end = 4.dp), onClick = back) }) {
                 if (!chat.group && chat.link != LinkState.OPEN && chat.link != LinkState.ASKING && chat.link != LinkState.CONNECTING) Link("Connect") { Wire.openDirect(peer) }
+                if (!Calls.view.active || (!chat.group && Calls.view.people.none { it.name.equals(peer, true) }))
+                    Link("Call", Modifier.semantics { contentDescription = "Voice call with ${chat.title.ifEmpty { peer }}" }, color = C.text) { call(chat) }
                 if (!chat.group) Link("Safety") { safetySheet = true }
                 else Link("Leave") { Wire.leaveGroup(group?.optString("name") ?: peer); back() }
             }
@@ -283,26 +289,15 @@ private fun Composer(value: String, onChange: (String) -> Unit, editing: Boolean
 }
 
 // ============================================================================ screen share viewer
-/** The incoming stream, letterboxed to its own aspect (a fixed-size SurfaceViewRenderer would crop). */
+/** The incoming stream in its own shape, as large as fits. */
 @Composable
-fun ShareVideo(track: org.webrtc.VideoTrack, modifier: Modifier = Modifier, onTop: Boolean = false) {
+fun ShareVideo(track: org.webrtc.VideoTrack, modifier: Modifier = Modifier) {
     var aspect by remember { androidx.compose.runtime.mutableFloatStateOf(16f / 9f) }
     Box(modifier, contentAlignment = Alignment.Center) {
         androidx.compose.ui.viewinterop.AndroidView(
-            factory = { c -> org.webrtc.SurfaceViewRenderer(c).apply {
-                init(net.dork40.wire.net.Rtc.egl.eglBaseContext, object : org.webrtc.RendererCommon.RendererEvents {
-                    override fun onFirstFrameRendered() {}
-                    override fun onFrameResolutionChanged(w: Int, h: Int, rotation: Int) {
-                        val (fw, fh) = if (rotation % 180 == 0) w to h else h to w
-                        if (fw > 0 && fh > 0) post { aspect = fw.toFloat() / fh }
-                    }
-                })
-                setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                setEnableHardwareScaler(true)
-                // The mini view floats over the chat list: keep its surface above other views.
-                if (onTop) setZOrderMediaOverlay(true)
-            } },
-            modifier = Modifier.fillMaxWidth().aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f),
+            factory = { c -> ShareVideoView(c, net.dork40.wire.net.Rtc.egl.eglBaseContext) { aspect = it } },
+            // Without fillMaxWidth: a wide phone is wider than the picture, which then was cut off above and below.
+            modifier = Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f),
             update = { r -> track.addSink(r) },
             onRelease = { r -> runCatching { track.removeSink(r) }; r.release() },
         )
@@ -317,7 +312,7 @@ fun MiniShare(peer: String, open: () -> Unit, modifier: Modifier = Modifier) {
     if (ShareSession.id == null || track == null || !ShareSession.peer.equals(peer, true)) return
     Column(modifier.width(150.dp).clip(R8).background(androidx.compose.ui.graphics.Color.Black).border(1.dp, C.line, R8)
         .combinedClickable(onClick = open)) {
-        ShareVideo(track, Modifier.fillMaxWidth().heightIn(max = 220.dp), onTop = true)
+        ShareVideo(track, Modifier.fillMaxWidth().heightIn(max = 220.dp))
         Text("${ShareSession.peer} · tap to enlarge", style = T.tiny.copy(color = C.text), maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
     }

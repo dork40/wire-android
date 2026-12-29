@@ -1,5 +1,6 @@
 package net.dork40.wire.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -179,6 +180,8 @@ fun SectionLabel(text: String) = Text(text, style = T.label, modifier = Modifier
 /** In-app bottom sheet: dimmed backdrop, surface card with top-only corners and a grab handle. */
 @Composable
 fun Sheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    // Back closes the sheet; without this it leaves the screen under it, or the app on the home screen.
+    BackHandler(enabled = visible, onBack = onDismiss)
     AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)).tap(onDismiss))
     }
