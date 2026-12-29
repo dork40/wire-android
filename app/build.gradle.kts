@@ -40,8 +40,9 @@ android {
         applicationId = "net.dork40.wire"
         minSdk = 29
         targetSdk = 35
-        versionCode = 104
-        versionName = "1.1.0-test2"
+        versionCode = 105
+        versionName = "1.1.0-test3"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     ndkVersion = "27.0.12077973"
@@ -102,4 +103,7 @@ dependencies {
     // Without its newer Bouncy Castle: the crypto tests have to run on the version the app ships.
     testImplementation("org.robolectric:robolectric:4.18.1") { exclude(group = "org.bouncycastle") }
     testImplementation("org.json:json:20240303")
+    // On a device or emulator only: ./gradlew connectedDebugAndroidTest (what is really drawn, see ShareViewTest)
+    androidTestImplementation("androidx.test:runner:1.5.0")
+    androidTestImplementation("androidx.test:core:1.5.0")
 }

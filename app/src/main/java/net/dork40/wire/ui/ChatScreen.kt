@@ -289,26 +289,15 @@ private fun Composer(value: String, onChange: (String) -> Unit, editing: Boolean
 }
 
 // ============================================================================ screen share viewer
-/** The incoming stream, letterboxed to its own aspect (a fixed-size SurfaceViewRenderer would crop). */
+/** The incoming stream in its own shape, as large as fits. */
 @Composable
-fun ShareVideo(track: org.webrtc.VideoTrack, modifier: Modifier = Modifier, onTop: Boolean = false) {
+fun ShareVideo(track: org.webrtc.VideoTrack, modifier: Modifier = Modifier) {
     var aspect by remember { androidx.compose.runtime.mutableFloatStateOf(16f / 9f) }
     Box(modifier, contentAlignment = Alignment.Center) {
         androidx.compose.ui.viewinterop.AndroidView(
-            factory = { c -> org.webrtc.SurfaceViewRenderer(c).apply {
-                init(net.dork40.wire.net.Rtc.egl.eglBaseContext, object : org.webrtc.RendererCommon.RendererEvents {
-                    override fun onFirstFrameRendered() {}
-                    override fun onFrameResolutionChanged(w: Int, h: Int, rotation: Int) {
-                        val (fw, fh) = if (rotation % 180 == 0) w to h else h to w
-                        if (fw > 0 && fh > 0) post { aspect = fw.toFloat() / fh }
-                    }
-                })
-                setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                setEnableHardwareScaler(true)
-                // The mini view floats over the chat list: keep its surface above other views.
-                if (onTop) setZOrderMediaOverlay(true)
-            } },
-            modifier = Modifier.fillMaxWidth().aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f),
+            factory = { c -> ShareVideoView(c, net.dork40.wire.net.Rtc.egl.eglBaseContext) { aspect = it } },
+            // Without fillMaxWidth: a wide phone is wider than the picture, which then was cut off above and below.
+            modifier = Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f),
             update = { r -> track.addSink(r) },
             onRelease = { r -> runCatching { track.removeSink(r) }; r.release() },
         )
@@ -323,7 +312,7 @@ fun MiniShare(peer: String, open: () -> Unit, modifier: Modifier = Modifier) {
     if (ShareSession.id == null || track == null || !ShareSession.peer.equals(peer, true)) return
     Column(modifier.width(150.dp).clip(R8).background(androidx.compose.ui.graphics.Color.Black).border(1.dp, C.line, R8)
         .combinedClickable(onClick = open)) {
-        ShareVideo(track, Modifier.fillMaxWidth().heightIn(max = 220.dp), onTop = true)
+        ShareVideo(track, Modifier.fillMaxWidth().heightIn(max = 220.dp))
         Text("${ShareSession.peer} · tap to enlarge", style = T.tiny.copy(color = C.text), maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
     }
