@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -147,13 +148,15 @@ fun Link(label: String, modifier: Modifier = Modifier, color: Color = C.muted, o
     Text(label, style = T.body.copy(color = color, fontSize = 14.sp), maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp))
 }
 
-/** The arrow in front of a title. */
+/** The arrow in front of a title. It takes less room than a finger needs, so that the line below the title fits. */
 @Composable
-fun Back(onClick: () -> Unit) = Box(Modifier.size(48.dp).clip(R8).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = "Back" }) {
-    Canvas(Modifier.padding(start = 20.dp).size(8.dp, 14.dp).align(Alignment.CenterStart)) {
-        val w = 1.8.dp.toPx()
-        drawLine(C.text, Offset(size.width, 0f), Offset(0f, size.height / 2), w, StrokeCap.Round)
-        drawLine(C.text, Offset(0f, size.height / 2), Offset(size.width, size.height), w, StrokeCap.Round)
+fun Back(onClick: () -> Unit) = Box(Modifier.width(40.dp).wrapContentWidth(Alignment.Start, unbounded = true)) {
+    Box(Modifier.size(48.dp).clip(R8).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = "Back" }) {
+        Canvas(Modifier.padding(start = 20.dp).size(8.dp, 14.dp).align(Alignment.CenterStart)) {
+            val w = 1.8.dp.toPx()
+            drawLine(C.text, Offset(size.width, 0f), Offset(0f, size.height / 2), w, StrokeCap.Round)
+            drawLine(C.text, Offset(0f, size.height / 2), Offset(size.width, size.height), w, StrokeCap.Round)
+        }
     }
 }
 
@@ -259,12 +262,12 @@ fun SheetRow(title: String, detail: String? = null, onClick: () -> Unit) {
 
 @Composable
 fun Header(title: String, sub: String? = null, left: (@Composable () -> Unit)? = null, right: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (left != null) 0.dp else 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (left != null) 0.dp else 20.dp, end = if (left != null) 6.dp else 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         left?.invoke()
         Column(Modifier.weight(1f)) {
             Text(title, style = if (left == null) T.title else T.head, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             if (sub != null) Text(sub, style = T.small.copy(fontSize = 12.sp, lineHeight = 16.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) { right() }
+        Row(verticalAlignment = Alignment.CenterVertically) { right() }
     }
 }
