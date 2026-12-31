@@ -15,6 +15,8 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -45,9 +47,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -63,6 +68,7 @@ import net.dork40.wire.PhoneShare
 import net.dork40.wire.Wire
 import net.dork40.wire.voice.Calls
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat) -> Unit) {
     val ctx = LocalContext.current
@@ -95,6 +101,15 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat)
         }
     }
 
+    // The newest file gets its buttons when it has arrived: they must not end up under the message box.
+    LaunchedEffect(chat.key) {
+        androidx.compose.runtime.snapshotFlow { chat.messages.lastOrNull()?.attachment?.state }.collect {
+            if (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index != chat.messages.size - 1) return@collect
+            delay(50) // until they are laid out
+            list.animateScrollToItem(chat.messages.size - 1)
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let { Wire.sendAttachment(chat, it) } }
     val project = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val data = r.data
@@ -105,7 +120,7 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat)
 
     val sub = when {
         chat.typingUntil > now -> "typing…"
-        chat.group -> group?.let { g -> val m = g.optJSONArray("members"); "${m?.length() ?: 0} members · each message goes to everyone directly" } ?: "Group"
+        chat.group -> group?.let { g -> val m = g.optJSONArray("members"); "${count(m?.length() ?: 0)} · each message goes to everyone directly" } ?: "Group"
         chat.link == LinkState.OPEN && chat.interrupted -> "connection interrupted, reconnecting…"
         chat.link == LinkState.OPEN -> "${chat.route.label} · end-to-end encrypted"
         chat.link == LinkState.ASKING -> "waiting for $peer to accept"
@@ -115,9 +130,12 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat)
         else -> "not connected"
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // Lying down with the keyboard open there is no room for the header and the Send button: the button wins.
+    var cramped by remember { mutableStateOf(false) }
+    val least = with(LocalDensity.current) { 200.dp.roundToPx() }
+    Box(Modifier.fillMaxSize().onSizeChanged { cramped = it.height < least }) {
         Column(Modifier.fillMaxSize().imePadding()) {
-            Header(chat.title.ifEmpty { peer }, sub, left = { Link("‹", color = C.text, modifier = Modifier.padding(end = 4.dp), onClick = back) }) {
+            if (!cramped) Header(chat.title.ifEmpty { peer }, sub, left = { Back(back) }) {
                 if (!chat.group && chat.link != LinkState.OPEN && chat.link != LinkState.ASKING && chat.link != LinkState.CONNECTING) Link("Connect") { Wire.openDirect(peer) }
                 if (!Calls.view.active || (!chat.group && Calls.view.people.none { it.name.equals(peer, true) }))
                     Link("Call", Modifier.semantics { contentDescription = "Voice call with ${chat.title.ifEmpty { peer }}" }, color = C.text) { call(chat) }
@@ -127,7 +145,7 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat)
             Hairline()
             Notice()
             if (!chat.group) MiniShare(peer, viewShare, Modifier.align(Alignment.End).padding(end = 10.dp, top = 6.dp))
-            if (PhoneShare.state.isNotEmpty() && PhoneShare.peer.equals(peer, true)) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (PhoneShare.state.isNotEmpty() && PhoneShare.peer.equals(peer, true)) Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text((if (PhoneShare.id != null) "Your screen · " else "") + PhoneShare.state, style = T.small, modifier = Modifier.weight(1f))
                 if (PhoneShare.id != null) Btn("Stop") { PhoneShare.stop() } else Link("Dismiss") { PhoneShare.state = "" }
             }
@@ -161,13 +179,16 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat)
         }
         Sheet(safetySheet, { safetySheet = false }) {
             val sn = Wire.safety(chat)
-            Text("Safety number with $peer", style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            SheetTitle("Safety number with $peer")
             if (sn == null) Text("Connect once to see it.", style = T.small, modifier = Modifier.padding(20.dp))
             else {
                 Text("Compare these digits with $peer in person or on a call. If they match, nobody is in the middle. Desktop shows the same number with /safety $peer.",
                     style = T.small, modifier = Modifier.padding(horizontal = 20.dp))
-                Box(Modifier.padding(20.dp).fillMaxWidth().background(C.bg, R10).border(1.dp, C.line, R10).padding(16.dp)) {
-                    Text(sn.first, style = T.mono.copy(fontSize = 20.sp, letterSpacing = 2.sp, lineHeight = 30.sp))
+                Box(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).fillMaxWidth().background(C.bg, R10).border(1.dp, C.line, R10).padding(16.dp)) {
+                    // Even lines, broken between the groups of digits only.
+                    FlowRow(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(18.dp), maxItemsInEachRow = 3) {
+                        sn.first.split(' ').forEach { Text(it, style = T.mono.copy(fontSize = 20.sp, letterSpacing = 2.sp, lineHeight = 30.sp), maxLines = 1) }
+                    }
                 }
                 Text("Their fingerprint", style = T.small, modifier = Modifier.padding(horizontal = 20.dp))
                 Text(sn.second, style = T.mono.copy(fontSize = 12.sp, color = C.muted, lineHeight = 18.sp), modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
@@ -180,8 +201,8 @@ fun ChatScreen(chat: Chat, back: () -> Unit, viewShare: () -> Unit, call: (Chat)
                 if (m.text.isNotEmpty()) SheetRow("Copy text") {
                     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", m.text)); menuFor = null
                 }
-                if (!chat.group) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("👍", "❤️", "😂", "😮", "👀").forEach { r -> Btn(r) { Wire.react(chat, m, r); menuFor = null } }
+                if (!chat.group) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("👍", "❤️", "😂", "😮", "👀").forEach { r -> Btn(r, Modifier.weight(1f)) { Wire.react(chat, m, r); menuFor = null } }
                 }
                 if (m.mine && !chat.group && m.attachment == null && !m.deleted) {
                     SheetRow("Edit", "Changes it on their side too.") { editing = m; draft = m.text; menuFor = null }
@@ -206,14 +227,14 @@ private fun MessageRow(chat: Chat, m: Msg, onLong: () -> Unit, onShare: (String)
     }
     val shape = if (m.mine) RoundedCornerShape(10.dp, 10.dp, 3.dp, 10.dp) else RoundedCornerShape(10.dp, 10.dp, 10.dp, 3.dp)
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
-        if (chat.group && !m.mine) Text(m.from, style = T.tiny.copy(color = C.muted), modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+        if (chat.group && !m.mine) Text(m.from, style = T.tiny, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
         Column(
             Modifier.widthIn(max = 300.dp).clip(shape)
                 .then(if (m.mine) Modifier.background(C.mine) else Modifier.background(C.surface).border(1.dp, C.line, shape))
                 .combinedClickable(onClick = {}, onLongClick = onLong).padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             when {
-                m.deleted -> Text("Message deleted", style = T.body.copy(color = C.faint))
+                m.deleted -> Text("Message deleted", style = T.body.copy(color = C.muted))
                 m.attachment != null -> AttachmentView(m.attachment)
                 else -> Text(m.text, style = T.body)
             }
@@ -244,11 +265,11 @@ private fun AttachmentView(a: Attachment) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(34.dp).clip(R8).background(C.bg).border(1.dp, C.line, R8), contentAlignment = Alignment.Center) {
-                Text(net.dork40.wire.proto.FileTransfer.ext(a.name).take(4).ifEmpty { "file" }, style = T.tiny.copy(fontFamily = Mono, color = C.muted))
+                Text(net.dork40.wire.proto.FileTransfer.ext(a.name).take(4).ifEmpty { "file" }, style = T.tiny.copy(fontFamily = Mono, fontSize = 11.sp), maxLines = 1)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f, fill = false)) {
-                Text(a.name, style = T.body.copy(fontSize = 14.sp), maxLines = 2)
+                Text(a.name, style = T.body.copy(fontSize = 14.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(bytes(a.size) + (if (a.detail.isNotEmpty()) " · ${a.detail}" else ""), style = T.small.copy(fontSize = 12.sp))
             }
         }
@@ -265,8 +286,8 @@ private fun AttachmentView(a: Attachment) {
             else -> emptyList()
         }
         if (actions.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { actions.forEachIndexed { i, (l, f) -> Btn(l, primary = i == actions.lastIndex) { f() } } }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions.forEachIndexed { i, (l, f) -> Btn(l, primary = i == actions.lastIndex) { f() } } }
         }
     }
 }
@@ -276,11 +297,13 @@ private fun Modifier.combinedClickableOpen(onClick: () -> Unit) = this.then(Modi
 @Composable
 private fun Composer(value: String, onChange: (String) -> Unit, editing: Boolean, attach: () -> Unit, send: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(R10).background(C.surface).border(1.dp, C.line, R10)) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
-            if (value.isEmpty()) Text(if (editing) "Edit message" else "Message", style = T.body.copy(color = C.faint))
-            BasicTextField(value, onChange, textStyle = T.body, cursorBrush = SolidColor(C.accent), maxLines = 6, modifier = Modifier.fillMaxWidth())
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(value, onChange, Modifier.fillMaxWidth(), textStyle = T.body, cursorBrush = SolidColor(C.accent), maxLines = 6, decorationBox = { text ->
+            Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)) {
+                if (value.isEmpty()) Text(if (editing) "Edit message" else "Message", style = T.body.copy(color = C.muted))
+                text()
+            }
+        })
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Btn("Attach", onClick = attach)
             Spacer(Modifier.weight(1f))
             Btn(if (editing) "Save" else "Send", primary = true, enabled = value.isNotBlank(), onClick = send)
@@ -313,7 +336,7 @@ fun MiniShare(peer: String, open: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.width(150.dp).clip(R8).background(androidx.compose.ui.graphics.Color.Black).border(1.dp, C.line, R8)
         .combinedClickable(onClick = open)) {
         ShareVideo(track, Modifier.fillMaxWidth().heightIn(max = 220.dp))
-        Text("${ShareSession.peer} · tap to enlarge", style = T.tiny.copy(color = C.text), maxLines = 1,
+        Text("${ShareSession.peer} · tap to enlarge", style = T.tiny.copy(color = C.text), maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
     }
 }
@@ -323,11 +346,11 @@ fun ShareScreen(minimize: () -> Unit, close: () -> Unit) {
     val track = ShareSession.track
     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
         if (track != null) ShareVideo(track, Modifier.align(Alignment.Center).fillMaxSize())
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${ShareSession.peer}'s screen · ${ShareSession.state}" + (if (ShareSession.relayed) " · relayed" else ""), style = T.small.copy(color = C.text), modifier = Modifier.weight(1f)
                 .background(androidx.compose.ui.graphics.Color(0x99000000), R8).padding(horizontal = 10.dp, vertical = 6.dp))
             Spacer(Modifier.width(8.dp))
-            if (ShareSession.id != null) { Btn("Minimize", onClick = minimize); Spacer(Modifier.width(6.dp)) }
+            if (ShareSession.id != null) { Btn("Minimize", fill = androidx.compose.ui.graphics.Color(0x99000000), onClick = minimize); Spacer(Modifier.width(8.dp)) }
             Btn("Close", primary = true, onClick = close)
         }
     }

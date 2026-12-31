@@ -11,7 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,20 +21,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import net.dork40.wire.Chat
 import net.dork40.wire.LinkState
 import net.dork40.wire.Wire
@@ -51,6 +60,18 @@ fun WelcomeScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var serverSheet by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val page = rememberScrollState()
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val tops = remember { IntArray(3) }
+    var at by remember { mutableIntStateOf(0) }
+    var end by remember { mutableIntStateOf(0) }
+    fun spot(n: Int) = Modifier.onFocusEvent { if (it.hasFocus) at = n }.onGloballyPositioned { tops[n] = it.positionInParent().y.roundToInt() }
+    // The keyboard and an error must not hide the button: show it, as long as the field with the cursor stays in view.
+    LaunchedEffect(typing, page.viewportSize, end, error) {
+        val to = minOf(end - page.viewportSize, tops[at])
+        if ((typing || error != null) && to > page.value) page.animateScrollTo(to)
+    }
 
     fun submit() {
         error = null
@@ -64,24 +85,24 @@ fun WelcomeScreen() {
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 24.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(page).padding(horizontal = 24.dp)) {
             Spacer(Modifier.height(56.dp))
             Text("wire", style = T.title.copy(fontFamily = Mono, fontSize = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal))
             Spacer(Modifier.height(10.dp))
             Text("Messages and files go straight from your phone to the other person, encrypted end to end. The server only introduces you.",
                 style = T.small.copy(fontSize = 14.sp, lineHeight = 20.sp))
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(28.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Btn("New account", primary = mode == "new") { mode = "new"; error = null }
                 Btn("I have one", primary = mode == "old") { mode = "old"; error = null }
             }
-            Spacer(Modifier.height(20.dp))
-            Field(name, { name = it.filter { c -> c.isLetterOrDigit() }.take(24) }, "Username", imeAction = ImeAction.Next)
+            Spacer(Modifier.height(16.dp))
+            Field(name, { name = it.filter { c -> c.isLetterOrDigit() }.take(24) }, "Username", spot(0), imeAction = ImeAction.Next)
             Spacer(Modifier.height(10.dp))
-            Field(pw, { pw = it }, "Password", password = true, imeAction = if (mode == "new") ImeAction.Next else ImeAction.Done, onIme = { if (mode == "old") submit() })
+            Field(pw, { pw = it }, "Password", spot(1), password = true, imeAction = if (mode == "new") ImeAction.Next else ImeAction.Done, onIme = { if (mode == "old") submit() })
             if (mode == "new") {
                 Spacer(Modifier.height(10.dp))
-                Field(pw2, { pw2 = it }, "Password again", password = true, imeAction = ImeAction.Done, onIme = { submit() })
+                Field(pw2, { pw2 = it }, "Password again", spot(2), password = true, imeAction = ImeAction.Done, onIme = { submit() })
             }
             Spacer(Modifier.height(10.dp))
             Text(
@@ -90,10 +111,10 @@ fun WelcomeScreen() {
                 style = T.small,
             )
             error?.let { Spacer(Modifier.height(12.dp)); Text(it, style = T.small.copy(color = C.red)) }
-            Spacer(Modifier.height(20.dp))
-            Btn(if (busy) "Working…" else if (mode == "new") "Create account" else "Sign in", Modifier.fillMaxWidth(), primary = true,
+            Spacer(Modifier.height(16.dp))
+            Btn(if (busy) "Working…" else if (mode == "new") "Create account" else "Sign in", Modifier.fillMaxWidth().onGloballyPositioned { end = (it.positionInParent().y + it.size.height).roundToInt() + gap }, primary = true,
                 enabled = !busy && name.length >= 3 && pw.isNotEmpty()) { submit() }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
             Hairline()
             Row(Modifier.fillMaxWidth().clickable { serverSheet = true }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -112,12 +133,12 @@ fun ServerSheet(visible: Boolean, onDone: () -> Unit) {
     var value by remember(visible) { mutableStateOf("${Wire.store.host}:${Wire.store.port}") }
     var error by remember(visible) { mutableStateOf<String?>(null) }
     Sheet(visible, onDone) {
-        Text("Directory server", style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        SheetTitle("Directory server")
         Text("The server that knows usernames and introduces devices. Use the same one as your friends.", style = T.small, modifier = Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height(12.dp))
         Field(value, { value = it.trim() }, "host:port", Modifier.padding(horizontal = 20.dp), mono = true, keyboard = KeyboardType.Uri)
         error?.let { Text(it, style = T.small.copy(color = C.red), modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Btn("Default") { value = "${net.dork40.wire.store.Store.DEFAULT_HOST}:$DEFAULT_PORT" }
             Spacer(Modifier.weight(1f))
             Btn("Cancel") { onDone() }
@@ -146,11 +167,14 @@ fun HomeScreen(open: (String) -> Unit, settings: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
+            // A long reason gets a line of its own, it would push the buttons out.
+            val reason = Wire.status.takeIf { !Wire.online && it.length > 12 }
             Header("wire", right = {
-                StatusPill(if (Wire.online) "online" else Wire.status, Wire.online) { if (!Wire.online) Wire.reconnect() }
+                StatusPill(if (Wire.online) "online" else if (reason != null) "offline" else Wire.status, Wire.online) { if (!Wire.online) Wire.reconnect() }
                 Link("New") { addSheet = true }
                 Link("Settings", onClick = settings)
             })
+            reason?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, style = T.small, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp)) }
             Notice()
             LazyColumn(Modifier.fillMaxSize()) {
                 if (Wire.friendRequests.isNotEmpty() || Wire.chatRequests.isNotEmpty() || Wire.groupInvites.isNotEmpty()) {
@@ -183,10 +207,15 @@ fun HomeScreen(open: (String) -> Unit, settings: () -> Unit) {
 
 @Composable
 private fun RequestRow(title: String, detail: String, accept: () -> Unit, decline: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text(title, style = T.body); Text(detail, style = T.small) }
-        Link("Decline", onClick = decline)
-        Btn("Accept", primary = true, onClick = accept)
+    val words = @Composable { Text(title, style = T.body); Text(detail, style = T.small) }
+    val buttons = @Composable { Link("Decline", Modifier.padding(end = 4.dp), onClick = decline); Btn("Accept", primary = true, onClick = accept) }
+    // Large text needs the whole width, the buttons go below it.
+    if (LocalDensity.current.fontScale > 1.3f) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        words()
+        Row(Modifier.align(Alignment.End)) { buttons() }
+    } else Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) { words() }
+        buttons()
     }
 }
 
@@ -203,6 +232,7 @@ private fun ChatRow(key: String, friendNames: Set<String>, onClick: () -> Unit) 
         chat != null && chat.typingUntil > System.currentTimeMillis() -> "typing…"
         last == null -> if (group) groupLine(g) else if (friend?.online == true) "Online" else "Offline"
         last.deleted -> "Message deleted"
+        last.system -> last.text.replace('\n', ' ')
         last.attachment != null -> (if (last.mine) "You sent " else "") + last.attachment.name
         else -> (if (last.mine) "You: " else if (group) "${last.from}: " else "") + last.text.replace('\n', ' ')
     }
@@ -212,11 +242,12 @@ private fun ChatRow(key: String, friendNames: Set<String>, onClick: () -> Unit) 
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = T.body.copy(fontSize = 16.sp), maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                if (!group && name.lowercase() !in friendNames) Text("  not a friend", style = T.tiny)
+                Text(title, style = T.body.copy(fontSize = 16.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (!group && name.lowercase() !in friendNames) Text("  not a friend", style = T.tiny, maxLines = 1)
             }
-            Text(preview, style = T.small, maxLines = 1)
+            Text(preview, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Spacer(Modifier.width(12.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(shortWhen(chat?.lastActivity ?: 0), style = T.tiny)
             if ((chat?.unread ?: 0) > 0) {
@@ -232,15 +263,17 @@ private fun ChatRow(key: String, friendNames: Set<String>, onClick: () -> Unit) 
 private fun groupLine(g: org.json.JSONObject?): String {
     val m = g?.optJSONArray("members") ?: return "Group"
     val online = (0 until m.length()).count { m.getJSONObject(it).optBoolean("online") }
-    return "${m.length()} members, $online online"
+    return "${count(m.length())}, $online online"
 }
+
+fun count(members: Int) = if (members == 1) "1 member" else "$members members"
 
 @Composable
 fun Notice() {
     val n = Wire.notice ?: return
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).background(C.surface, R10).border(1.dp, C.line, R10)
-        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(n, style = T.small.copy(color = C.text), modifier = Modifier.weight(1f))
+        .padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(n, style = T.small.copy(color = C.text), modifier = Modifier.weight(1f).padding(vertical = 8.dp))
         Link("Dismiss") { Wire.notice = null }
     }
 }
@@ -262,7 +295,7 @@ private fun NewSheet(visible: Boolean, onDismiss: () -> Unit, open: (String) -> 
                 SheetRow("New group", "Each message is sent to every member directly.") { page = "group" }
             }
             "chat", "friend" -> {
-                Text(if (page == "chat") "Message someone" else "Add a friend", style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                SheetTitle(if (page == "chat") "Message someone" else "Add a friend")
                 Field(text, { text = it.filter { c -> c.isLetterOrDigit() } }, "Username", Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
                     Btn("Back") { page = "menu" }; Spacer(Modifier.width(8.dp))
@@ -273,19 +306,19 @@ private fun NewSheet(visible: Boolean, onDismiss: () -> Unit, open: (String) -> 
                 }
             }
             "find" -> {
-                Text("Find people", style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                SheetTitle("Find people")
                 Field(text, { text = it; if (it.length >= 2) Wire.search(it) }, "Part of a username", Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 Wire.discover.take(8).forEach { f ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Dot(f.online); Spacer(Modifier.width(10.dp))
-                        Text(f.name, style = T.body, modifier = Modifier.weight(1f))
+                        Text(f.name, style = T.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Link("Add") { Wire.addFriend(f.name) }
                         Link("Message") { Wire.openDirect(f.name); open(Wire.dmKey(f.name)); onDismiss() }
                     }
                 }
             }
             "group" -> {
-                Text("New group", style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                SheetTitle("New group")
                 Field(text, { text = it.filter { c -> c.isLetterOrDigit() || c in "_-" }.take(32) }, "Group name", Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
                 Field(members, { members = it }, "Members, separated by spaces", Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
                 Text("People are invited; they join when they accept.", style = T.small, modifier = Modifier.padding(horizontal = 20.dp))
@@ -314,7 +347,7 @@ fun SettingsScreen(back: () -> Unit) {
     val me = Wire.me
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Header("Settings", left = { Link("‹ Back", onClick = back) })
+            Header("Settings", left = { Back(back) })
             androidx.compose.runtime.key(tick) {
                 SectionLabel("Account")
                 SettingRow("Signed in as ${me?.name}", "Your identity keys never leave this phone unencrypted.")
@@ -326,21 +359,21 @@ fun SettingsScreen(back: () -> Unit) {
                 }
                 SettingRow("Server", "${s.host}:${s.port}" + if (Wire.serverVersion.isNotEmpty()) "  ·  v${Wire.serverVersion}" else "", { Text("Change", style = T.small) }) { serverSheet = true }
                 SectionLabel("Sending")
-                SettingRow("Send photos as WebP", "Large photos are re-encoded when that makes them at least 10% smaller.", { Toggle(s.webp) { s.webp = it; tick++ } })
-                SettingRow("Download photos automatically", "Photos from people you chat with start downloading right away.", { Toggle(s.autoImages) { s.autoImages = it; tick++ } })
+                SwitchRow("Send photos as WebP", "Large photos are re-encoded when that makes them at least 10% smaller.", s.webp) { s.webp = it; tick++ }
+                SwitchRow("Download photos automatically", "Photos from people you chat with start downloading right away.", s.autoImages) { s.autoImages = it; tick++ }
                 SettingRow("Screen share quality", if (s.shareQuality == "auto") "Auto: up to 1080p, resolution and frame rate adjust to the connection." else "Manual: fixed 720p at 30 fps.",
                     { Text(if (s.shareQuality == "auto") "Auto" else "720p", style = T.small) }) { s.shareQuality = if (s.shareQuality == "auto") "manual" else "auto"; tick++ }
                 SectionLabel("Privacy")
-                SettingRow("Accept chats from friends", "Friends can open a chat without you tapping Accept.", { Toggle(s.autoAccept) { s.autoAccept = it; tick++ } })
-                SettingRow("Allow group invites", "When off, nobody can invite you to a group.", { Toggle(s.groupInvites) { s.groupInvites = it; Wire.syncPreferences(); tick++ } })
-                SettingRow("Do not disturb", "Friends see you as busy, and notifications stay quiet.", { Toggle(s.dnd) { s.dnd = it; Wire.syncPreferences(); tick++ } })
-                SettingRow("Hide from screenshots", "Blocks screenshots and the recent-apps preview.", { Toggle(s.secureScreen) { s.secureScreen = it; tick++; (ctx as? android.app.Activity)?.recreate() } })
+                SwitchRow("Accept chats from friends", "Friends can open a chat without you tapping Accept.", s.autoAccept) { s.autoAccept = it; tick++ }
+                SwitchRow("Allow group invites", "When off, nobody can invite you to a group.", s.groupInvites) { s.groupInvites = it; Wire.syncPreferences(); tick++ }
+                SwitchRow("Do not disturb", "Friends see you as busy, and notifications stay quiet.", s.dnd) { s.dnd = it; Wire.syncPreferences(); tick++ }
+                SwitchRow("Hide from screenshots", "Blocks screenshots and the recent-apps preview.", s.secureScreen) { s.secureScreen = it; tick++; (ctx as? android.app.Activity)?.recreate() }
                 SectionLabel("Sounds")
                 SettingRow("Ringtone", if (s.wireRing) "wire's own: W-I-R-E in Morse code." else "The ringtone set in Android.", { Text("Change", style = T.small) }) { sounds = "Ringtone" }
                 SettingRow("New message", if (s.wirePing) "wire's own: one W in Morse code." else "The notification sound set in Android.", { Text("Change", style = T.small) }) { sounds = "New message" }
                 SectionLabel("Background")
-                SettingRow("Stay online", "Keeps a quiet notification so calls and messages arrive while the app is closed. Off by default.",
-                    { Toggle(s.stayOnline) { s.stayOnline = it; net.dork40.wire.OnlineService.sync(ctx); tick++ } })
+                SwitchRow("Stay online", "Keeps a quiet notification so calls and messages arrive while the app is closed. Off by default.",
+                    s.stayOnline) { s.stayOnline = it; net.dork40.wire.OnlineService.sync(ctx); tick++ }
                 SectionLabel("About")
                 SettingRow("wire for Android ${net.dork40.wire.BuildConfig.VERSION_NAME}", "Talks to wire 1.6 desktop clients. No analytics, no ads, no message storage on the server.")
                 Spacer(Modifier.height(12.dp))
@@ -357,16 +390,16 @@ fun SettingsScreen(back: () -> Unit) {
                 if (ring) s.wireRing = own else { s.wirePing = own; net.dork40.wire.Sounds.channel(ctx) }
                 net.dork40.wire.Sounds.sample(ctx, ring, own); tick++
             }
-            Text(shownSounds, style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            SheetTitle(shownSounds)
             SheetRow("wire", if (wire) "In use" else null) { pick(true) }
             Hairline(Modifier.padding(horizontal = 20.dp))
             SheetRow("Phone's own", if (!wire) "In use" else null) { pick(false) }
         }
         Sheet(confirmOut, { confirmOut = false }) {
-            Text("Sign out?", style = T.head, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            SheetTitle("Sign out?")
             Text("Removes your keys and chat history from this phone. You can sign in again with your password if the server has your backup.",
                 style = T.small, modifier = Modifier.padding(horizontal = 20.dp))
-            Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.End) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
                 Btn("Cancel") { confirmOut = false }; Spacer(Modifier.width(8.dp))
                 Btn("Sign out", primary = true) { confirmOut = false; Wire.signOut(); net.dork40.wire.OnlineService.sync(ctx); back() }
             }
