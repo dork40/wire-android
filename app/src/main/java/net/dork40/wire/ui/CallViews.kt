@@ -2,10 +2,10 @@ package net.dork40.wire.ui
 
 import android.os.SystemClock
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -28,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -61,10 +61,7 @@ private fun title(v: CallView) = v.group ?: v.people.joinToString { it.name }
 /** Ends or refuses a call: outlined in the app's red. */
 @Composable
 private fun EndBtn(label: String, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Box(modifier.clip(R8).border(1.dp, C.red, R8).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp)
-        .clearAndSetSemantics { contentDescription = description; role = Role.Button; onClick { onClick(); true } }, contentAlignment = Alignment.Center) {
-        Text(label, style = T.body.copy(color = C.red, fontSize = 14.sp, fontWeight = FontWeight.Medium))
-    }
+    Btn(label, modifier.clearAndSetSemantics { contentDescription = description; role = Role.Button; onClick { onClick(); true } }, danger = true, onClick = onClick)
 
 /** Above every screen: who calls, and the running call. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,8 +72,8 @@ fun CallBar(open: () -> Unit, answer: (String) -> Unit) {
     if (!v.active && v.ended == null) return
     val state = v.state(callClock(v)) + if (v.silenced) " · no microphone" else ""
     FlowRow(Modifier.fillMaxWidth().background(C.surface).then(if (v.active) Modifier.clickable(onClickLabel = "Open the call", onClick = open) else Modifier)
-        .padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+        .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = if (v.active) 2.dp else 6.dp)) {
             if (v.active) Text(title(v), style = T.body.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(state, style = T.small.copy(color = if (v.active && v.people.any { it.phase == Phase.TALKING }) C.green else C.muted),
                 modifier = if (v.startedAt == null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
@@ -103,9 +100,8 @@ private fun SpeakerBtn(v: CallView) = Btn("Speaker", Modifier.semantics { conten
 @Composable
 private fun IncomingRow(key: String, adding: Boolean, answer: (String) -> Unit) {
     val name = Wire.chats[Wire.dmKey(key)]?.title?.ifEmpty { null } ?: key
-    FlowRow(Modifier.fillMaxWidth().background(C.raised).padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive }) {
+    FlowRow(Modifier.fillMaxWidth().background(C.raised).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 2.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive }) {
             Text(name, style = T.body.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (adding) "wants to join your call" else "is calling you", style = T.small)
         }
@@ -124,11 +120,13 @@ fun CallScreen(back: () -> Unit, answer: (String) -> Unit) {
     val state = v.state(callClock(v))
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Header("Voice call", "end-to-end encrypted", left = { Link("‹", Modifier.padding(end = 4.dp).semantics { contentDescription = "Back" }, color = C.text, onClick = back) })
+            Header("Voice call", "end-to-end encrypted", left = { Back(back) })
             Hairline()
             for (key in v.incoming) IncomingRow(key, v.active, answer)
             Notice()
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 18.dp)) {
+            // The switches sit at the bottom; without room for everything (lying down, large text) it scrolls. Hang up always stays.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { val room = maxHeight; Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = room), verticalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.padding(vertical = 18.dp)) {
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     if (v.active) Text(title(v), style = T.title)
                     Text(state, style = T.body.copy(color = C.muted), modifier = if (v.startedAt == null || !v.active) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
@@ -138,7 +136,7 @@ fun CallScreen(back: () -> Unit, answer: (String) -> Unit) {
                     SectionLabel("In this call")
                     for (p in v.people) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 9.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                         Dot(p.speaking); Spacer(Modifier.width(12.dp))
-                        Text(p.name, style = T.body, modifier = Modifier.weight(1f))
+                        Text(p.name, style = T.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Text(when {
                             p.phase == Phase.CONNECTING -> "connecting…"
                             p.phase == Phase.CALLING || p.askedAgain -> "ringing…"
@@ -149,7 +147,7 @@ fun CallScreen(back: () -> Unit, answer: (String) -> Unit) {
                     }
                 }
             }
-            if (v.active) {
+            if (v.active) Column {
                 Hairline()
                 val off = v.muted || v.deafened
                 Switch("Microphone", if (off) "Off. Nobody hears you." else "On", !off) { Calls.mute(!off) }
@@ -158,8 +156,9 @@ fun CallScreen(back: () -> Unit, answer: (String) -> Unit) {
                 // With a headset there is more to choose from than on and off.
                 if (v.outputs.size != 2) SettingRow("Listen on", v.output?.label ?: "Phone", { if (v.outputs.size > 1) Text("Change", style = T.small) },
                     if (v.outputs.size > 1) ({ sheet = true }) else null)
-                EndBtn("Hang up", "Hang up", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) { Calls.hangUp() }
             }
+            } }
+            if (v.active) EndBtn("Hang up", "Hang up", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) { Calls.hangUp() }
         }
         Sheet(sheet && v.outputs.size > 1, { sheet = false }) {
             v.outputs.forEachIndexed { i, o ->
@@ -173,9 +172,9 @@ fun CallScreen(back: () -> Unit, answer: (String) -> Unit) {
 
 @Composable
 private fun Switch(title: String, detail: String, on: Boolean, flip: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Switch, onClick = flip).padding(horizontal = 20.dp, vertical = 12.dp)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Switch, onClick = flip).padding(horizontal = 20.dp, vertical = 14.dp)
         .clearAndSetSemantics { contentDescription = title; stateDescription = detail; role = Role.Switch; onClick { flip(); true } }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(title, style = T.body); Text(detail, style = T.small) }
-        Spacer(Modifier.width(12.dp))
-        Toggle(on) { flip() }
+        Spacer(Modifier.width(16.dp))
+        Toggle(on)
     }
